@@ -9,7 +9,7 @@ requires-python = ">=3.11.5,<4"
 dependencies = [
     "openbb-core>=2.0.1",
     "fastapi>=0.138.2",
-    "fastmcp>=4.0.9",
+    "fastmcp>=4.2.0",
 ]
 
 [project.optional-dependencies]

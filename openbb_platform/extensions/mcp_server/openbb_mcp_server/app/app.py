@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -20,19 +21,9 @@ from fastmcp.server.providers.openapi import (
     OpenAPIResourceTemplate,
     OpenAPITool,
 )
-from fastmcp.server.providers.skills import (
-    ClaudeSkillsProvider,
-    CodexSkillsProvider,
-    CopilotSkillsProvider,
-    CursorSkillsProvider,
-    GeminiSkillsProvider,
-    GooseSkillsProvider,
-    OpenCodeSkillsProvider,
-    SkillProvider,
-    SkillsDirectoryProvider,
-    VSCodeSkillsProvider,
-)
 from fastmcp.server.transforms import PromptsAsTools, ResourcesAsTools
+from fastmcp.skills import Skill
+from fastmcp.skills.provider import SkillsDirectoryProvider
 from fastmcp.utilities.json_schema import compress_schema
 from fastmcp.utilities.logging import get_logger
 from fastmcp.utilities.openapi import HTTPRoute
@@ -71,18 +62,52 @@ from openbb_mcp_server.utils.fastapi import (
 
 logger = get_logger(__name__)
 
-_SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*")
+_SKILL_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
-_VENDOR_SKILLS_PROVIDERS = {
-    "claude": ClaudeSkillsProvider,
-    "cursor": CursorSkillsProvider,
-    "vscode": VSCodeSkillsProvider,
-    "copilot": CopilotSkillsProvider,
-    "codex": CodexSkillsProvider,
-    "gemini": GeminiSkillsProvider,
-    "goose": GooseSkillsProvider,
-    "opencode": OpenCodeSkillsProvider,
+_VENDOR_SKILLS_DIRS = {
+    "claude": ("~/.claude/skills",),
+    "cursor": ("~/.cursor/skills",),
+    "vscode": ("~/.copilot/skills",),
+    "copilot": ("~/.copilot/skills",),
+    "codex": ("/etc/codex/skills", "~/.codex/skills"),
+    "gemini": ("~/.gemini/skills",),
+    "goose": ("~/.config/agents/skills",),
+    "opencode": ("~/.config/opencode/skills",),
 }
+
+
+class _SkillsProvider(SkillsDirectoryProvider):
+    """Skills directory provider that knows its install target."""
+
+    def __init__(
+        self, target: str, roots: Sequence[str | Path], *, reload: bool = False
+    ) -> None:
+        """Scan the roots and remember the install target name."""
+        self.target = target
+        super().__init__(roots, reload=reload)
+
+    @property
+    def root(self) -> Path:
+        """Directory new skills are installed into."""
+        return self._roots[0]
+
+    def add(self, skill: Skill) -> bool:
+        """Serve a skill from now on and return whether it replaced one."""
+        replaced = skill.name in self._static
+        self._static[skill.name] = skill
+        return replaced
+
+
+def _add_skills_provider(
+    mcp: FastMCP, target: str, roots: Sequence[str | Path], reload: bool
+) -> bool:
+    """Register a skills provider, skipping it when a skill folder is invalid."""
+    try:
+        mcp.add_provider(_SkillsProvider(target, roots, reload=reload))
+    except ValueError as exc:
+        logger.error("Skipping '%s' skills: %s", target, exc)
+        return False
+    return True
 
 
 def _extract_brief_description(full_description: str) -> str:
@@ -576,27 +601,24 @@ def create_mcp_server(
     if settings.default_skills_dir:
         skills_dir = Path(settings.default_skills_dir)
         if skills_dir.is_dir():
-            mcp.add_provider(
-                SkillsDirectoryProvider(
-                    roots=skills_dir,
-                    reload=settings.skills_reload,
-                )
+            _bundled_skills_loaded = _add_skills_provider(
+                mcp, "bundled", [skills_dir], settings.skills_reload
             )
-            _bundled_skills_loaded = True
-            logger.info("Loaded bundled skills from '%s'", skills_dir)
+            if _bundled_skills_loaded:
+                logger.info("Loaded bundled skills from '%s'", skills_dir)
 
     if settings.skills_providers:
         for provider_name in settings.skills_providers:
             key = provider_name.lower().strip()
-            provider_cls = _VENDOR_SKILLS_PROVIDERS.get(key)
-            if provider_cls:
-                mcp.add_provider(provider_cls(reload=settings.skills_reload))
-                logger.info("Loaded vendor skills provider: '%s'", key)
+            vendor_dirs = _VENDOR_SKILLS_DIRS.get(key)
+            if vendor_dirs:
+                if _add_skills_provider(mcp, key, vendor_dirs, settings.skills_reload):
+                    logger.info("Loaded vendor skills provider: '%s'", key)
             else:
                 logger.warning(
                     "Unknown skills provider '%s'. Supported: %s",
                     key,
-                    ", ".join(_VENDOR_SKILLS_PROVIDERS),
+                    ", ".join(_VENDOR_SKILLS_DIRS),
                 )
 
     _skills_loaded = _bundled_skills_loaded or bool(settings.skills_providers)
@@ -676,8 +698,9 @@ def create_mcp_server(
             str,
             Field(
                 description=(
-                    "Name of the skill (used as the directory name): lowercase "
-                    "letters, digits, underscores, and hyphens."
+                    "Name of the skill (used as the directory name): 1-64 lowercase "
+                    "letters, digits, and single hyphens. Must equal the 'name' in "
+                    "the SKILL.md frontmatter."
                 ),
             ),
         ],
@@ -687,7 +710,8 @@ def create_mcp_server(
                 description=(
                     "Dictionary of filename -> content for the skill directory. "
                     "Filenames are relative paths inside the skill directory. "
-                    "Must include 'SKILL.md' as the main file. "
+                    "Must include 'SKILL.md' as the main file, starting with "
+                    "frontmatter holding 'name' and 'description'. "
                     "May include supporting files such as templates, examples, "
                     "or configuration snippets (e.g. 'pyproject.toml.template', 'example.py')."
                 ),
@@ -700,7 +724,7 @@ def create_mcp_server(
                     "Target skills provider to install into. "
                     "Use 'bundled' for the server's built-in skills directory, "
                     "or a vendor name: "
-                    + ", ".join(f"'{k}'" for k in _VENDOR_SKILLS_PROVIDERS)
+                    + ", ".join(f"'{k}'" for k in _VENDOR_SKILLS_DIRS)
                     + "."
                 ),
             ),
@@ -714,47 +738,31 @@ def create_mcp_server(
         if not _SKILL_NAME.fullmatch(skill_name):
             raise ValueError(
                 f"Invalid skill name '{skill_name}'. Use lowercase letters, digits,"
-                " underscores, and hyphens, starting with a letter or digit."
+                " and single hyphens, with no leading or trailing hyphen."
             )
 
         target_key = target.lower().strip()
-        target_provider: SkillsDirectoryProvider | None = None
-
-        for provider in mcp.providers:
-            if not isinstance(provider, SkillsDirectoryProvider):
-                continue
-
-            if target_key == "bundled":
-                if settings.default_skills_dir:
-                    bundled_root = Path(settings.default_skills_dir).resolve()
-                    if bundled_root in provider._roots:
-                        target_provider = provider
-                        break
-            else:
-                vendor_cls = _VENDOR_SKILLS_PROVIDERS.get(target_key)
-                if vendor_cls and isinstance(provider, vendor_cls):
-                    target_provider = provider
-                    break
+        providers = [p for p in mcp.providers if isinstance(p, _SkillsProvider)]
+        target_provider = next((p for p in providers if p.target == target_key), None)
 
         if target_provider is None:
-            available = ["bundled"]
-            for p in mcp.providers:
-                for vendor_name, vendor_cls in _VENDOR_SKILLS_PROVIDERS.items():
-                    if isinstance(p, vendor_cls):
-                        available.append(vendor_name)
             raise ValueError(
                 f"Target provider '{target}' not found or not loaded. "
-                f"Available targets: {', '.join(available)}"
+                f"Available targets: {', '.join(p.target for p in providers)}"
             )
 
-        if not target_provider._roots:
-            raise ValueError(
-                f"Target provider '{target}' has no configured root directories."
-            )
-
-        root_dir = target_provider._roots[0]
+        root_dir = target_provider.root
         skill_dir = root_dir / skill_name
         _checked_skill_files(skill_dir, files)
+
+        try:
+            skill = Skill.from_files(files)
+        except ValueError as exc:
+            raise ValueError(f"Invalid skill '{skill_name}': {exc}") from exc
+        if skill.name != skill_name:
+            raise ValueError(
+                f"The 'name' in SKILL.md ('{skill.name}') must match skill_name '{skill_name}'."
+            )
 
         skill_dir.mkdir(parents=True, exist_ok=True)
         written_files: list[str] = []
@@ -764,18 +772,11 @@ def create_mcp_server(
             file_path.write_text(content, encoding="utf-8")
             written_files.append(filename)
 
-        already_loaded = {
-            getattr(getattr(p, "_skill_path", None), "name", None)
-            for p in target_provider.providers
-        } - {None}
-
-        if skill_name not in already_loaded:
-            new_skill_provider = SkillProvider(skill_path=skill_dir)
-            target_provider.providers.append(new_skill_provider)
-            action = "Installed"
-        else:
-            target_provider._discover_skills()
-            action = "Updated"
+        action = (
+            "Updated"
+            if target_provider.add(Skill.from_directory(skill_dir))
+            else "Installed"
+        )
 
         logger.info(
             "%s skill '%s' (%d files) in %s provider (root: %s)",

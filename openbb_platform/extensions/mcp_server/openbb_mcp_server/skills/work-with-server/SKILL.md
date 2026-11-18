@@ -1,5 +1,5 @@
 ---
-name: work_with_server
+name: work-with-server
 description: This guide explains how to call tools, interpret responses, discover capabilities, use prompts, and handle errors when interacting with an OpenBB MCP server.
 ---
 
@@ -741,11 +741,11 @@ Call `list_resources()` (no arguments):
 
 ```json
 [
-    {"uri": "skill://develop_extension/SKILL.md", "name": "develop_extension"},
-    {"uri": "skill://build_workspace_app/SKILL.md", "name": "build_workspace_app"},
-    {"uri": "skill://configure_mcp_server/SKILL.md", "name": "configure_mcp_server"},
-    {"uri": "skill://work_with_server/SKILL.md", "name": "work_with_server"},
-    {"uri": "skill://use_openbb_cli/SKILL.md", "name": "use_openbb_cli"}
+    {"uri": "skill://develop-extension/SKILL.md", "name": "develop-extension"},
+    {"uri": "skill://build-workspace-app/SKILL.md", "name": "build-workspace-app"},
+    {"uri": "skill://configure-mcp-server/SKILL.md", "name": "configure-mcp-server"},
+    {"uri": "skill://work-with-server/SKILL.md", "name": "work-with-server"},
+    {"uri": "skill://use-openbb-cli/SKILL.md", "name": "use-openbb-cli"}
 ]
 ```
 
@@ -755,7 +755,7 @@ Call `read_resource()` with the skill URI:
 
 ```json
 // Input
-{"uri": "skill://develop_extension/SKILL.md"}
+{"uri": "skill://develop-extension/SKILL.md"}
 
 // Output — full Markdown content of the skill guide
 ```
