@@ -769,7 +769,7 @@ def create_mcp_server(
         for filename, content in files.items():
             file_path = skill_dir / filename
             file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content, encoding="utf-8")
+            file_path.write_text(content, encoding="utf-8", newline="")
             written_files.append(filename)
 
         action = (

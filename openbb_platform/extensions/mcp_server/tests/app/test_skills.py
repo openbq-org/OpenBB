@@ -238,6 +238,29 @@ class TestInstallSkill:
         assert contents[0].text == v2
 
     @pytest.mark.asyncio
+    async def test_install_writes_files_byte_for_byte(self, tmp_path, monkeypatch):
+        """Newlines are not translated on write, so the served skill equals the one sent."""
+        write_text = Path.write_text
+
+        def crlf_write_text(self, data, encoding=None, errors=None, newline=None):
+            return write_text(
+                self, data, encoding, errors, "\r\n" if newline is None else newline
+            )
+
+        monkeypatch.setattr(Path, "write_text", crlf_write_text)
+        skills_root = tmp_path / "skills"
+        skills_root.mkdir()
+        server = _server(default_skills_dir=str(skills_root))
+
+        content = _skill_md("lf-skill")
+        await _install(server, skill_name="lf-skill", files={"SKILL.md": content})
+
+        assert (skills_root / "lf-skill" / "SKILL.md").read_bytes() == content.encode()
+        async with Client(server) as client:
+            served = await client.read_resource("skill://lf-skill/SKILL.md")
+        assert served[0].text == content
+
+    @pytest.mark.asyncio
     async def test_install_into_vendor_provider(self, isolated_home):
         """A vendor target writes into that vendor's skills root."""
         server = _server(default_skills_dir=None, skills_providers=["claude"])
