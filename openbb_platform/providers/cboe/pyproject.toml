@@ -77,7 +77,7 @@ include = ["openbb_cboe"]
 exclude = ["tests", "integration"]
 
 [tool.ty.rules]
-unresolved-import = "warn"
+import-not-found = "warn"
 
 # The models extend the platform's standard models by overriding their fields:
 # a query parameter narrowed to a ``Literal`` (core derives the parameter's choices
@@ -88,8 +88,8 @@ unresolved-import = "warn"
 include = ["openbb_cboe/models/**"]
 
 [tool.ty.overrides.rules]
-invalid-attribute-override = "ignore"
-invalid-mutable-override = "ignore"
+incompatible-attribute-override = "ignore"
+incompatible-mutable-override = "ignore"
 
 [tool.coverage.report]
 exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
