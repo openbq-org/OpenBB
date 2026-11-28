@@ -23,7 +23,7 @@ def scrub_string(key):
     """Scrub a string from the response."""
 
     def before_record_response(response):
-        response["headers"][key] = response["headers"].update({key: "MOCK_VALUE"})
+        response["headers"][key] = ["MOCK_VALUE"]
         return response
 
     return before_record_response
