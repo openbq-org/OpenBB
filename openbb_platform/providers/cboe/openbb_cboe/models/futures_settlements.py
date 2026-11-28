@@ -49,7 +49,8 @@ class CboeFuturesSettlementsData(Data):
     )
     price: float | None = Field(
         default=None,
-        description="The settlement price of the contract.",
+        description="The settlement price of the contract. Empty for options"
+        + " that settled at the cabinet price, which Cboe publishes as 'CAB'.",
         json_schema_extra={"x-unit_measurement": "currency"},
     )
     duration_type: str | None = Field(
@@ -75,6 +76,12 @@ class CboeFuturesSettlementsData(Data):
     product_description: str | None = Field(
         default=None, description="The product description, for archived contracts."
     )
+
+    @field_validator("price", mode="before", check_fields=False)
+    @classmethod
+    def validate_price(cls, v):
+        """Leave cabinet-priced options without a price."""
+        return None if v == "CAB" else v
 
     @field_validator("settlement_date", mode="before", check_fields=False)
     @classmethod
