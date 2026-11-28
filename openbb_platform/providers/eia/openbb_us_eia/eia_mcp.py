@@ -134,7 +134,7 @@ def _build_mcp_server() -> Any:
         ----------
         browser : str
             One of: electricity, coal, total_energy, steo, aeo,
-            international, petroleum_imports, natural_gas_query, states, maps.
+            petroleum_imports, natural_gas_query, states, maps.
 
         Returns
         -------

@@ -87,22 +87,6 @@
           }
         ]
       },
-      "international": {
-        "id": "international",
-        "name": "International Browser",
-        "layout": [
-          {
-            "i": "eia_international_browser_us_eia_obb",
-            "x": 0,
-            "y": 0,
-            "w": 40,
-            "h": 24,
-            "state": {
-              "params": {}
-            }
-          }
-        ]
-      },
       "petroleum-imports": {
         "id": "petroleum-imports",
         "name": "Petroleum Imports Browser",
