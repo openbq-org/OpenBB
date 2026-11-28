@@ -157,6 +157,16 @@ def test_build_market_needs_a_spot_and_a_curve_for_each_leg(monkeypatch):
     assert market["forward"](1.0) == pytest.approx(1.10 * exp(0.02))
 
 
+def test_build_market_by_parity_needs_the_base_curve():
+    records = [_forward("EUR", "USD", 1_000_000, 1_100_000, "2026-07-16")]
+    curve = fx_vol.pair_curve(records, "EURGBP", AS_OF)
+    quote_only = {"USD": _df_quote}
+
+    assert (
+        fx_vol.build_market(curve, records, "EUR", "USD", AS_OF, quote_only.get) is None
+    )
+
+
 def test_market_discount_is_forward_aware_and_builds_a_currency_once(monkeypatch):
     seen: list = []
 
