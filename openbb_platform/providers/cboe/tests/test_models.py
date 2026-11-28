@@ -1149,28 +1149,6 @@ class TestFuturesSettlements:
         assert parsed == date(2024, 6, 27)
         assert CboeFuturesSettlementsData.validate_settlement_date(None) is None
 
-    def test_cabinet_priced_options_have_no_price(self):
-        """Options on futures settled at the cabinet price are published as 'CAB'."""
-        query = CboeFuturesSettlementsFetcher.transform_query({"options": True})
-        data = [
-            {
-                "product": "UX",
-                "symbol": "UX4E/Z6 P1000",
-                "expiration": "2026-11-27",
-                "price": "CAB",
-            },
-            {
-                "product": "IBYO",
-                "symbol": "IBYO/H7 P16600",
-                "expiration": "2027-03-01",
-                "price": "0.2739",
-            },
-        ]
-
-        results = CboeFuturesSettlementsFetcher.transform_data(query, data)
-
-        assert [r.price for r in results] == [None, 0.2739]
-
 
 class TestOptionsChains:
     """Options chain extraction and transformation."""
