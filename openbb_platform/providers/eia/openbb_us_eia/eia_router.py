@@ -378,30 +378,88 @@ async def crude_oil_imports(
     return await OBBject.from_query(OBBQuery(**locals()))
 
 
-@router.command(
-    model="EiaInternational",
-    widget_config=_widget_config("International Energy Data", "International"),
-    examples=[
-        APIEx(
-            description="Annual petroleum production for OPEC members.",
-            parameters={
-                "provider": "eia",
-                "product": "total_petroleum_and_other_liquids",
-                "activity": "production",
-                "country": "opec",
-                "limit": 100,
-            },
-        ),
-    ],
+INTERNATIONAL_COMMANDS: dict[str, tuple[str, str, dict]] = {
+    "petroleum": (
+        "Petroleum and Other Liquids",
+        "Petroleum and other liquids production, consumption, OECD stocks, and imports by source.",
+        {"country": "WW", "product": "total_petroleum_and_other_liquids"},
+    ),
+    "natural_gas": (
+        "Natural Gas",
+        "Dry natural gas production, consumption, imports, and exports.",
+        {"country": "US,RS,CH", "activity": "production", "unit": "bcm"},
+    ),
+    "coal_production": (
+        "Coal Production and Consumption",
+        "Coal and coke production and consumption by coal rank.",
+        {"country": "WW", "product": "coal", "unit": "mst"},
+    ),
+    "coal_trade": (
+        "Coal Trade and Reserves",
+        "Coal and coke imports and exports by coal rank, and recoverable coal reserves.",
+        {"country": "AS,ID", "activity": "exports", "unit": "mt"},
+    ),
+    "electricity": (
+        "Electricity",
+        "Electricity generation and capacity by source, consumption, trade, and losses.",
+        {"country": "WW", "activity": "generation", "unit": "bkwh"},
+    ),
+    "biofuels": (
+        "Biofuels",
+        "Biofuels, fuel ethanol, and biomass-based diesel production and consumption.",
+        {"country": "BR,US", "product": "fuel_ethanol", "unit": "mbpd"},
+    ),
+    "primary_energy": (
+        "Primary Energy",
+        "Primary energy production and consumption, total and by source.",
+        {"country": "WW", "activity": "consumption", "unit": "qbtu"},
+    ),
+    "emissions": (
+        "Carbon Dioxide Emissions",
+        "Energy-related carbon dioxide emissions, total and by fuel.",
+        {"country": "WW,CH,US"},
+    ),
+    "end_use": (
+        "End-Use Energy Consumption",
+        "Energy consumption by end-use sector, subsector, and fuel, in trillion Btu.",
+        {"country": "Germany", "sector": "industrial"},
+    ),
+}
+
+
+def _register_international_command(
+    target: Router, name: str, title: str, summary: str, example: dict
+) -> None:
+    """Register one International Energy Statistics file as a command."""
+
+    async def _route(
+        cc: CommandContext,
+        provider_choices: ProviderChoices,
+        standard_params: StandardParams,
+        extra_params: ExtraParams,
+    ) -> OBBject:
+        return await OBBject.from_query(OBBQuery(**locals()))
+
+    _route.__name__ = name
+    _route.__qualname__ = name
+    _route.__doc__ = f"{summary} Source: EIA International Energy Statistics."
+    target.command(
+        model=model_name("international", name),
+        operation_id=_group_operation_id(_route, "international", name),
+        examples=[APIEx(parameters={"provider": "eia", **example})],
+        widget_config=_widget_config(f"International {title}", "International"),
+    )(_route)
+
+
+_international_router = Router(
+    prefix="",
+    description="International Energy Statistics by country, from EIA's published data files.",
 )
-async def international(
-    cc: CommandContext,
-    provider_choices: ProviderChoices,
-    standard_params: StandardParams,
-    extra_params: ExtraParams,
-) -> OBBject:
-    """International energy production, consumption, and trade statistics by country and region."""
-    return await OBBject.from_query(OBBQuery(**locals()))
+for _name, (_title, _summary, _example) in INTERNATIONAL_COMMANDS.items():
+    _register_international_command(
+        _international_router, _name, _title, _summary, _example
+    )
+router.include_router(_international_router, prefix="/international")
 
 
 @router.command(

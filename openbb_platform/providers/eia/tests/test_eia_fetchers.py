@@ -678,25 +678,6 @@ def test_eia_ieo_fetcher(credentials=test_credentials):
 
 
 @pytest.mark.record_http
-def test_eia_international_fetcher(credentials=test_credentials):
-    """Test the EIA international fetcher."""
-    params = {
-        "frequency": "monthly",
-        "activity": "production",
-        "country": "angola",
-        "country_type": "country",
-        "product": "crude_oil_including_lease_condensate",
-        "unit": "thousand_barrels_per_day",
-        "start_date": date(1973, 1, 1),
-        "end_date": date(1973, 1, 1),
-    }
-
-    fetcher = DATASET_FETCHERS["EiaInternational"]()
-    result = fetcher.test(params, credentials)
-    assert result is None
-
-
-@pytest.mark.record_http
 def test_eia_natural_gas_associated_dissolved_proved_reserves_fetcher(
     credentials=test_credentials,
 ):
