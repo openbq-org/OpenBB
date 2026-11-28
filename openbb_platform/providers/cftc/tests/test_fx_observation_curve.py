@@ -4,6 +4,7 @@ import numpy as np
 
 from openbb_cftc.utils.fx_vol import (
     ObservationCurve,
+    _median_leaving,
     observation_curve,
 )
 
@@ -11,8 +12,8 @@ YEARS = (0.0, 0.002, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 3.0)
 DAYS = (1, 2, 3, 5, 9, 10, 20, 45, 90, 200)
 
 
-def _obs(days, rate, identifier):
-    return {"days": days, "rate": rate, "dissemination_identifier": identifier}
+def _obs(days, rate):
+    return {"days": days, "rate": rate}
 
 
 def _reference(observations):
@@ -58,9 +59,8 @@ def _random_observations(rng):
         _obs(
             int(rng.choice(DAYS)),
             round(float(rng.uniform(1400.0, 1500.0)), int(rng.choice((0, 1, 3)))),
-            "" if rng.random() < 0.1 else f"id{index}",
         )
-        for index in range(int(rng.integers(1, 41)))
+        for _ in range(int(rng.integers(1, 41)))
     ]
 
 
@@ -79,6 +79,10 @@ def _same(actual, expected):
         assert forward(years) == ref_forward(years)
 
 
+def _entry(observation):
+    return observation["days"], observation["rate"]
+
+
 def test_observation_curve_matches_the_reference_on_random_observations():
     rng = np.random.default_rng(20261110)
 
@@ -95,7 +99,7 @@ def test_observation_curve_matches_the_reference_on_random_observations():
             assert all(forward(y) == ref_forward(y) for y in YEARS)
 
 
-def test_leaving_a_print_out_equals_rebuilding_without_it():
+def test_leaving_an_entry_out_equals_rebuilding_without_it():
     rng = np.random.default_rng(7)
     checked = 0
 
@@ -103,80 +107,69 @@ def test_leaving_a_print_out_equals_rebuilding_without_it():
         observations = _random_observations(rng)
         curve = ObservationCurve(observations)
 
-        for target in observations:
-            identifier = target["dissemination_identifier"]
-            rest = [o for o in observations if o is not target]
+        for index, target in enumerate(observations):
+            rest = observations[:index] + observations[index + 1 :]
 
-            if identifier:
-                assert identifier in curve
-                expected = _reference(rest)
-                checked += 1
-            else:
-                assert identifier not in curve
-                expected = _reference(observations)
-
-            _same(curve.curve(identifier), expected)
-            assert curve.near_rates(identifier) == sorted(
-                o["rate"]
-                for o in (rest if identifier else observations)
-                if o["days"] <= 9
+            _same(curve.curve(_entry(target)), _reference(rest))
+            assert curve.near_rates(_entry(target)) == sorted(
+                o["rate"] for o in rest if o["days"] <= 9
             )
+            checked += 1
 
     assert checked > 5_000
 
 
-def test_an_unknown_or_blank_identifier_leaves_the_curve_whole():
-    observations = [_obs(5, 1.0, "a"), _obs(30, 2.0, ""), _obs(60, 3.0, "")]
-    curve = ObservationCurve(observations)
+def test_an_entry_the_curve_does_not_hold_leaves_it_whole():
+    curve = ObservationCurve([_obs(5, 1.0), _obs(30, 2.0), _obs(60, 3.0)])
 
-    assert curve.curve("missing") is curve.curve()
-    assert curve.curve("") is curve.curve()
-    assert curve.near_rates("missing") == [1.0]
-    assert curve.near_rates("") == [1.0]
-    assert "" not in curve
+    assert curve.curve(None) is curve.curve()
+    assert curve.curve((30, 9.0)) is curve.curve()
+    assert curve.curve((31, 2.0)) is curve.curve()
+    assert curve.curve((2, 2.0)) is curve.curve()
+    assert curve.curve((500, 2.0)) is curve.curve()
+    assert curve.near_rates((5, 9.0)) == [1.0]
+    assert curve.near_rates((30, 2.0)) == [1.0]
+    assert curve.near_rates(None) == [1.0]
+    assert curve.near_rates((7, 9.0)) == [1.0]
 
 
 def test_a_spot_dated_print_does_not_move_the_curve():
-    curve = ObservationCurve([_obs(1, 9.0, "x"), _obs(5, 1.0, "a"), _obs(30, 2.0, "b")])
+    curve = ObservationCurve([_obs(1, 9.0), _obs(5, 1.0), _obs(30, 2.0)])
 
-    assert curve.curve("x") is curve.curve()
+    assert curve.curve((1, 9.0)) is curve.curve()
     assert curve.near_rates() == [1.0, 9.0]
-    assert curve.near_rates("x") == [1.0]
+    assert curve.near_rates((1, 9.0)) == [1.0]
 
 
 def test_the_spot_is_the_median_of_the_near_nodes_without_the_print():
-    curve = ObservationCurve(
-        [_obs(4, 1.0, "a"), _obs(6, 2.0, "b"), _obs(8, 9.0, "c"), _obs(30, 5.0, "d")]
-    )
+    curve = ObservationCurve([_obs(4, 1.0), _obs(6, 2.0), _obs(8, 9.0), _obs(30, 5.0)])
 
     assert curve.curve()[0] == 2.0
-    assert curve.curve("c")[0] == 1.5
-    assert curve.curve("a")[0] == 5.5
+    assert curve.curve((8, 9.0))[0] == 1.5
+    assert curve.curve((4, 1.0))[0] == 5.5
 
 
 def test_the_spot_falls_back_to_the_shortest_node_without_near_prints():
-    curve = ObservationCurve([_obs(30, 1.0, "a"), _obs(60, 2.0, "b")])
+    curve = ObservationCurve([_obs(30, 1.0), _obs(60, 2.0)])
 
     assert curve.curve()[0] == 1.0
-    assert curve.curve("a")[0] == 2.0
-    assert curve.curve("b")[0] == 1.0
+    assert curve.curve((30, 1.0))[0] == 2.0
+    assert curve.curve((60, 2.0))[0] == 1.0
 
 
 def test_a_far_print_keeps_the_spot_of_the_near_nodes():
-    curve = ObservationCurve(
-        [_obs(5, 1.0, "a"), _obs(30, 2.0, "b"), _obs(60, 3.0, "c")]
-    )
-    spot, _, count = curve.curve("c")
+    curve = ObservationCurve([_obs(5, 1.0), _obs(30, 2.0), _obs(60, 3.0)])
+    spot, _, count = curve.curve((60, 3.0))
 
     assert spot == curve.curve()[0] == 1.0
     assert count == 2
 
 
 def test_the_last_print_leaves_no_curve():
-    curve = ObservationCurve([_obs(1, 1.0, "x"), _obs(30, 2.0, "a")])
+    curve = ObservationCurve([_obs(1, 1.0), _obs(30, 2.0)])
 
-    assert curve.curve("a") == (None, None, 0)
-    assert curve.curve("x") is curve.curve()
+    assert curve.curve((30, 2.0)) == (None, None, 0)
+    assert curve.curve((1, 1.0)) is curve.curve()
 
 
 def test_an_empty_curve():
@@ -187,41 +180,35 @@ def test_an_empty_curve():
     assert observation_curve([]) == (None, None)
 
 
-def test_a_repeated_identifier_is_never_left_out():
-    observations = [
-        _obs(30, 1.0, "d"),
-        _obs(60, 2.0, "d"),
-        _obs(90, 3.0, "b"),
-        _obs(5, 4.0, "d"),
-    ]
+def test_a_twin_entry_stays_when_one_of_two_equal_entries_is_left_out():
+    observations = [_obs(30, 1.0), _obs(30, 1.0), _obs(60, 3.0), _obs(5, 4.0)]
     curve = ObservationCurve(observations)
 
-    assert "d" not in curve
-    assert "b" in curve
-    assert curve.curve("d") is curve.curve()
-    assert curve.near_rates("d") == [4.0]
-    _same(curve.curve("b"), _reference(observations[:2] + observations[3:]))
+    _same(curve.curve((30, 1.0)), _reference(observations[1:]))
+    assert curve.curve((30, 1.0))[2] == 3
+    assert curve.curve((60, 3.0))[2] == 2
+    assert curve.near_rates((5, 4.0)) == []
 
 
-def test_repeated_identifiers_match_the_whole_curve_on_random_observations():
-    rng = np.random.default_rng(11)
+def test_median_leaving_equals_the_median_of_the_rest():
+    rng = np.random.default_rng(3)
 
-    for _ in range(300):
-        observations = _random_observations(rng)
+    for _ in range(500):
+        values = sorted(
+            round(float(rng.uniform(0.0, 10.0)), int(rng.choice((0, 1, 6))))
+            for _ in range(int(rng.integers(0, 12)))
+        )
 
-        for index, observation in enumerate(observations):
-            observation["dissemination_identifier"] = f"id{int(rng.integers(0, 6))}"
+        assert _median_leaving(values) == (median(values) if values else None)
 
-        curve = ObservationCurve(observations)
+        for index in range(len(values)):
+            rest = values[:index] + values[index + 1 :]
 
-        for identifier in {o["dissemination_identifier"] for o in observations}:
-            count = sum(
-                o["dissemination_identifier"] == identifier for o in observations
-            )
+            assert _median_leaving(values, index) == (median(rest) if rest else None)
 
-            if count > 1:
-                assert identifier not in curve
-                _same(curve.curve(identifier), _reference(observations))
-                assert curve.near_rates(identifier) == sorted(
-                    o["rate"] for o in observations if o["days"] <= 9
-                )
+
+def test_median_leaving_has_nothing_to_return_from_an_empty_or_single_list():
+    assert _median_leaving([]) is None
+    assert _median_leaving([], None) is None
+    assert _median_leaving([2.0], 0) is None
+    assert _median_leaving([2.0]) == 2.0

@@ -300,20 +300,39 @@ def test_value_fx_option_converts_a_base_currency_premium():
     assert valued["premium"] == pytest.approx(20_000.0 * 1.14)
 
 
+class _StubCurve:
+    candidate = False
+
+    def __init__(self, observations):
+        from openbb_cftc.utils.fx_vol import ObservationCurve
+
+        self._curve = ObservationCurve(observations)
+
+    def curve(self):
+        return self._curve.curve()
+
+    def near_rates(self):
+        return self._curve.near_rates()
+
+    def without(self, record):
+        return self
+
+
 def _observations(days_list, rate=1460.0):
-    return [
-        {"days": d, "rate": rate, "dissemination_identifier": f"obs-{d}"}
-        for d in days_list
-    ]
+    return [{"days": d, "rate": rate} for d in days_list]
+
+
+def _patch_curve(monkeypatch, observations):
+    monkeypatch.setattr(
+        "openbb_cftc.utils.fx_vol.pair_curve",
+        lambda *a, **k: _StubCurve(observations),
+    )
 
 
 def _patch_market(monkeypatch, nodes, spot=1460.0, base_ok=True, quote_ok=True):
     from openbb_core.provider.utils.errors import EmptyDataError
 
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: _observations(nodes, spot),
-    )
+    _patch_curve(monkeypatch, _observations(nodes, spot))
 
     def _rate_df(records, currency, day, min_trades, forward_aware=False):
         if currency == "USD" and not base_ok:
@@ -370,12 +389,9 @@ def test_fx_market_falls_back_to_cip_when_the_curve_spot_is_not_positive(monkeyp
 
 
 def test_fx_market_cip_fallback_prices_off_both_curves(monkeypatch):
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: [
-            {"days": 2, "rate": 1460.0, "dissemination_identifier": "a"},
-            {"days": 5, "rate": 1461.0, "dissemination_identifier": "b"},
-        ],
+    _patch_curve(
+        monkeypatch,
+        [{"days": 2, "rate": 1460.0}, {"days": 5, "rate": 1461.0}],
     )
 
     def _rate_df(records, currency, day, min_trades, forward_aware=False):
@@ -398,10 +414,7 @@ def test_fx_market_cip_fallback_prices_off_both_curves(monkeypatch):
 def test_fx_market_cip_fallback_needs_both_curves(monkeypatch):
     from openbb_core.provider.utils.errors import EmptyDataError
 
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: [{"days": 2, "rate": 1460.0, "dissemination_identifier": "a"}],
-    )
+    _patch_curve(monkeypatch, [{"days": 2, "rate": 1460.0}])
 
     def _usd_only(records, currency, day, min_trades, forward_aware=False):
         if currency == "USD":
@@ -416,20 +429,14 @@ def test_fx_market_cip_fallback_needs_both_curves(monkeypatch):
 
 
 def test_fx_market_cip_fallback_needs_a_near_print(monkeypatch):
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: [{"days": 38, "rate": 1460.0, "dissemination_identifier": "a"}],
-    )
+    _patch_curve(monkeypatch, [{"days": 38, "rate": 1460.0}])
     trade = fv.extract_fx_trade(_forward(), DAY)
 
     assert fv.fx_market([], [], trade, DAY) is None
 
 
 def test_fx_market_cip_fallback_rejects_a_nonpositive_spot(monkeypatch):
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: [{"days": 2, "rate": 0.0, "dissemination_identifier": "a"}],
-    )
+    _patch_curve(monkeypatch, [{"days": 2, "rate": 0.0}])
     trade = fv.extract_fx_trade(_forward(), DAY)
 
     assert fv.fx_market([], [], trade, DAY) is None
@@ -536,7 +543,7 @@ def test_fx_market_leaves_out_a_print_alone_at_its_tenor(monkeypatch):
         _forward_at("c", "2026-09-30", "1,466.00"),
         _forward_at("d", "2026-10-30", "1,472.00"),
     ]
-    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY)
+    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY, record=own)
     spot, forward = _peers_curve(records, own)
 
     assert market["spot"] == pytest.approx(spot)
@@ -553,7 +560,7 @@ def test_fx_market_leaves_out_a_print_that_shares_its_tenor(monkeypatch):
         _forward_at("twin", "2026-08-31", "1,462.00"),
         _forward_at("c", "2026-09-30", "1,466.00"),
     ]
-    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY)
+    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY, record=own)
     spot, forward = _peers_curve(records, own)
 
     assert market["spot"] == pytest.approx(spot)
@@ -575,7 +582,7 @@ def test_fx_market_values_every_print_against_the_others(monkeypatch):
 
     for record in records:
         trade = fv.extract_fx_trade(record, DAY)
-        market = fv.fx_market(records, [], trade, DAY, memo=memo)
+        market = fv.fx_market(records, [], trade, DAY, memo=memo, record=record)
         spot, forward = _peers_curve(records, record)
 
         assert market["spot"] == pytest.approx(spot)
@@ -597,10 +604,20 @@ def test_fx_market_shares_the_market_of_prints_that_are_not_observations(monkeyp
     ]
     memo: dict = {}
     first = fv.fx_market(
-        records, [], fv.extract_fx_trade(records[3], DAY), DAY, memo=memo
+        records,
+        [],
+        fv.extract_fx_trade(records[3], DAY),
+        DAY,
+        memo=memo,
+        record=records[3],
     )
     second = fv.fx_market(
-        records, [], fv.extract_fx_trade(records[4], DAY), DAY, memo=memo
+        records,
+        [],
+        fv.extract_fx_trade(records[4], DAY),
+        DAY,
+        memo=memo,
+        record=records[4],
     )
 
     assert first is second
@@ -609,61 +626,23 @@ def test_fx_market_shares_the_market_of_prints_that_are_not_observations(monkeyp
 
 def test_fx_market_leaves_the_own_print_out_of_the_cip_spot(monkeypatch):
     _patch_discounts(monkeypatch)
-    own = "4402190022000000101"
-    monkeypatch.setattr(
-        "openbb_cftc.utils.fx.extract_fx_observations",
-        lambda *a, **k: [
-            {"days": 2, "rate": 1460.0, "dissemination_identifier": own},
-            {"days": 5, "rate": 1462.0, "dissemination_identifier": "b"},
-        ],
-    )
-    market = fv.fx_market([], [], fv.extract_fx_trade(_forward(), DAY), DAY)
+    own = _forward_at("own", "2026-07-26", "1,460.00")
+    records = [own, _forward_at("b", "2026-07-29", "1,462.00")]
+    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY, record=own)
 
     assert market["spot"] == pytest.approx(1462.0)
-
-
-def test_fx_market_does_not_leave_out_a_print_whose_identifier_repeats(monkeypatch):
-    from openbb_cftc.utils import fx_vol
-
-    _patch_discounts(monkeypatch)
-    own = _forward_at("dup", "2026-08-31", "1,470.00")
-    records = [
-        _forward_at("a", "2026-08-07", "1,455.00"),
-        own,
-        _forward_at("dup", "2026-09-30", "1,466.00"),
-        _forward_at("d", "2026-10-30", "1,472.00"),
-    ]
-    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY)
-    _, forward = fx_vol.ndf_forward_curve(
-        records, "USDKRW", DAY, min_notional=fx_vol.MARKET_MIN_NOTIONAL
-    )
-
-    assert market["forward"](38 / 365.0) == pytest.approx(forward(38 / 365.0))
-    assert market["forward"](38 / 365.0) == pytest.approx(1470.0)
-
-
-def test_fx_market_without_an_identifier_never_excludes_a_peer(monkeypatch):
-    _patch_discounts(monkeypatch)
-    own = _forward_at("", "2026-08-31", "1,470.00")
-    records = [
-        _forward_at("a", "2026-08-07", "1,455.00"),
-        own,
-        _forward_at("c", "2026-09-30", "1,466.00"),
-    ]
-    market = fv.fx_market(records, [], fv.extract_fx_trade(own, DAY), DAY)
-
-    assert market["forward"](38 / 365.0) == pytest.approx(1470.0)
 
 
 def test_fx_market_builds_the_curve_once_per_pair_and_day(monkeypatch):
     _patch_market(monkeypatch, [7, 38, 90])
     calls: list = []
 
-    def _extract(*args, **kwargs):
-        calls.append(kwargs["trade_date"])
-        return _observations([7, 38, 90])
+    def _pair_curve(records, pair, as_of):
+        calls.append(as_of)
 
-    monkeypatch.setattr("openbb_cftc.utils.fx.extract_fx_observations", _extract)
+        return _StubCurve(_observations([7, 38, 90]))
+
+    monkeypatch.setattr("openbb_cftc.utils.fx_vol.pair_curve", _pair_curve)
     first = _forward()
     second = _forward(**{"Dissemination Identifier": "4402190022000000201"})
     memo: dict = {}
@@ -837,7 +816,8 @@ def test_value_fx_trade_prices_a_forward(monkeypatch):
 
 def test_value_fx_trade_prices_an_option(monkeypatch):
     _patch_market(monkeypatch, [7, 38, 90], spot=1.14)
-    _patch_vol(monkeypatch, [{"tenor_days": 38, "strike": 1.1425, "implied_vol": 0.09}])
+    entry = {"tenor_days": 38, "strike": 1.1425, "implied_vol": 0.09}
+    _patch_vol(monkeypatch, [entry, dict(entry)])
     valued = fv.value_fx_trade(_option(), [], [], DAY)
 
     assert valued["trade_type"] == "fx_option"

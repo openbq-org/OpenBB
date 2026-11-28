@@ -100,9 +100,6 @@ def _fx_observation(
         "rate": rate if not spec["invert"] else 1.0 / rate,
         "notional": notional,
         "is_swap": fisn == spec["swap_fisn"],
-        "dissemination_identifier": (
-            record.get("Dissemination Identifier") or ""
-        ).strip(),
     }
 
 
@@ -133,16 +130,13 @@ def _stated_rate(record: dict, anchor: float) -> float | None:
     )
 
 
-def extract_fx_observations(
+def fx_candidates(
     records: Iterable[dict],
     pair: str,
     trade_date: dateType,
     min_notional: float = 1_000_000.0,
-) -> list[dict]:
-    """Select deliverable forwards and FX swaps for a pair, above a notional floor."""
-    from math import log
-    from statistics import median
-
+) -> list[tuple[dict, dict]]:
+    """Each deliverable forward or FX swap of a pair above a notional floor, with its record."""
     _, spec = resolve_pair(pair)
     candidates: list[tuple[dict, dict]] = []
 
@@ -152,20 +146,55 @@ def extract_fx_observations(
         if observation is not None:
             candidates.append((record, observation))
 
+    return candidates
+
+
+def fx_candidate(
+    record: dict,
+    pair: str,
+    trade_date: dateType,
+    min_notional: float = 1_000_000.0,
+) -> dict | None:
+    """Return a record's candidate observation for a pair, or None when it is not one."""
+    _, spec = resolve_pair(pair)
+
+    return _fx_observation(record, trade_date, spec, min_notional)
+
+
+def anchored_observation(record: dict, observation: dict, anchor: float) -> dict | None:
+    """Return a candidate's observation against the anchor rate, or None beyond its carry bound."""
+    from math import log
+
+    stated = _stated_rate(record, anchor)
+    rate = stated if stated is not None else observation["rate"]
+
+    if abs(log(rate / anchor)) <= carry_bound(observation["days"]):
+        return {**observation, "rate": rate}
+
+    return None
+
+
+def extract_fx_observations(
+    records: Iterable[dict],
+    pair: str,
+    trade_date: dateType,
+    min_notional: float = 1_000_000.0,
+) -> list[dict]:
+    """Select deliverable forwards and FX swaps for a pair, above a notional floor."""
+    from statistics import median
+
+    candidates = fx_candidates(records, pair, trade_date, min_notional)
+
     if not candidates:
         return []
 
     anchor = median(observation["rate"] for _, observation in candidates)
-    observations: list[dict] = []
+    observations = [
+        anchored_observation(record, observation, anchor)
+        for record, observation in candidates
+    ]
 
-    for record, observation in candidates:
-        stated = _stated_rate(record, anchor)
-        rate = stated if stated is not None else observation["rate"]
-
-        if abs(log(rate / anchor)) <= carry_bound(observation["days"]):
-            observations.append({**observation, "rate": rate})
-
-    return observations
+    return [observation for observation in observations if observation is not None]
 
 
 def extract_fx_observations_by_day(
