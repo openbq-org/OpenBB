@@ -213,7 +213,7 @@ async def facet_options(
         f"{API_BASE}/{spec['path']}/facet/{facet_id}?api_key={api_key}",
         response_callback=response_callback,
     )
-    values = response.get("response", {}).get("facets", [])  # ty: ignore[unresolved-attribute]
+    values = response.get("response", {}).get("facets", [])  # ty: ignore[missing-union-attribute]
     results = [
         {
             "value": str(item.get("id")),

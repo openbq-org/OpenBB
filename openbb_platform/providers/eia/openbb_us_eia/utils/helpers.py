@@ -108,6 +108,6 @@ async def download_excel_file(url: str, use_cache: bool = True) -> "ExcelFile":
         download_excel_file.cache_invalidate(url, False)
 
     try:
-        return await amake_request(url, response_callback=callback)  # ty: ignore[invalid-return-type,invalid-argument-type]
+        return await amake_request(url, response_callback=callback)
     except Exception as e:
         raise OpenBBError(f"Error downloading the file from the EIA site -> {e}") from e

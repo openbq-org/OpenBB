@@ -1240,7 +1240,7 @@ def main() -> int:
             "--python",
             sys.executable,
             "--ignore",
-            "unresolved-import",
+            "import-not-found",
             str(MODELS_ROOT),
         ],
         cwd=MODELS_ROOT.parent.parent,
