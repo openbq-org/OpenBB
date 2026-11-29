@@ -40,7 +40,7 @@ def test_cboe_index_snapshots(params, headers):
     "params",
     [
         {"provider": "cboe", "symbol": "VIX"},
-        {"provider": "cboe", "symbol": "X2C", "start_date": "2024-01-01"},
+        {"provider": "cboe", "symbol": "BUK100P", "start_date": "2024-01-01"},
         {"provider": "cboe", "symbol": "BUK100P", "interval": "1m"},
     ],
 )
@@ -96,7 +96,7 @@ def test_cboe_index_available(params, headers):
     assert result.status_code == 200
 
 
-@pytest.mark.parametrize("params", [{}, {"symbol": "BXM"}])
+@pytest.mark.parametrize("params", [{}, {"symbol": "X2C"}])
 @pytest.mark.integration
 def test_cboe_index_documents(params, headers):
     """Test the index documents endpoint."""
