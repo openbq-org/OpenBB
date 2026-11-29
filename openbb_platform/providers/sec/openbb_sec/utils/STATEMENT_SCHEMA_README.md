@@ -477,7 +477,12 @@ class RowResult:
     unit: str  # "monetary", "per_share", or "shares"
     values: dict[str, float]  # {period_end_date: value}
     sources: dict[str, str]  # {date: provenance string}
+    filing_refs: dict[str, FilingRef | None]  # {date: selected Company Facts entry}
 ```
+
+`FilingRef` holds the `Company Facts` identifiers of the entry a directly
+reported value was selected from: `accession` (`accn`), `form`, and `filed`.
+Calculated values carry no entry, so their reference is `None`.
 
 ```python
 @dataclass
@@ -530,6 +535,45 @@ The `sources` field tracks exactly how every value was obtained:
 | `derived: cash_at_end_of_period(2023-09-30)` | Beginning cash derived from prior period's ending |
 | `standalone` | Extracted without filing-date constraint |
 | `imputed-zero: ...` | Suspect zero flagged for review |
+
+#### Filing Provenance
+
+Every value selected from a single `Company Facts` entry also records that
+entry's identifiers in `filing_refs`:
+
+| Identifier | Source field | Meaning |
+|------------|--------------|---------|
+| `accession` | `accn` | SEC accession number of the filing |
+| `form` | `form` | Filing form type (e.g. `10-K`, `10-Q`) |
+| `filed` | `filed` | Filing date |
+
+The identifiers follow the entry the extractor selected through reference,
+fallback, or identity-lock selection, and are updated when a later pass
+substitutes another fact (for example a sign-resolved value from a different
+filing). Calculated values — imputed, rolled up, plugged, Q4/H2, YTD-derived,
+corrected, reconciled, or identity-enforced — carry `None`, because no single
+filing supplied them. The `source` string remains the explanation of how a
+value was derived.
+
+The long-format records expose the three identifiers as fields of the same
+names. The public statement routes pivot values into one row per period, where
+a row can mix filings, so they attach a `filings` map to each entry in
+`metadata["fields"]`, keyed by period end:
+
+```python
+metadata["fields"]["total_revenue"]["filings"] = {
+    "2024-12-31": {
+        "accession": "0001193125-26-071966",
+        "form": "10-K",
+        "filed": "2026-02-25",
+    },
+    "2025-03-31": {
+        "accession": None,
+        "form": None,
+        "filed": None,
+    },
+}
+```
 
 ---
 
@@ -2402,6 +2446,9 @@ API:
 | `currency` | `str` | ISO currency code |
 | `value` | `int \| float` | The extracted, derived, or enforced value; an integer when its inputs are integers |
 | `source` | `str` | Full provenance string |
+| `accession` | `str \| None` | SEC accession number of the selected Company Facts entry; `None` for calculated values |
+| `form` | `str \| None` | Form type of the selected entry; `None` for calculated values |
+| `filed` | `str \| None` | Filing date of the selected entry; `None` for calculated values |
 | `frequency` | `str` | `"annual"` or `"quarterly"` |
 
 The public container also retains `entity_name`, `cik`, `company_type`,

@@ -20,6 +20,7 @@ from openbb_sec.utils.statement_schema._detection import (
 from openbb_sec.utils.statement_schema._extraction import (
     compute_ref_filings,
     extract_row_values,
+    extract_row_values_with_meta,
     rescaled_facts,
 )
 from openbb_sec.utils.statement_schema._imputation import (
@@ -36,6 +37,7 @@ from openbb_sec.utils.statement_schema._types import (
     QUARTERLY_FORMS,
     SEMI_ANNUAL_FORMS,
     CompanyType,
+    FilingRef,
     Frequency,
     PreliminaryFacts,
     RowDef,
@@ -254,6 +256,30 @@ class StatementSchema:
             annual_ref_map=annual_ref_map,
         )
 
+    def extract_row_values_with_meta(
+        self,
+        facts: dict[str, Any],
+        row_def: RowDef,
+        frequency: Frequency,
+        currency: str,
+        ref_filed_map: dict[str, str] | None = None,
+        cross_targets: dict[str, float] | None = None,
+        statement: StatementName | None = None,
+        include_preliminary: bool = False,
+        annual_ref_map: dict[str, str] | None = None,
+    ) -> tuple[dict[str, float], dict[str, str], dict[str, FilingRef | None]]:
+        return extract_row_values_with_meta(
+            facts,
+            row_def,
+            frequency,
+            currency,
+            ref_filed_map=ref_filed_map,
+            cross_targets=cross_targets,
+            statement=statement or "",
+            include_preliminary=include_preliminary,
+            annual_ref_map=annual_ref_map,
+        )
+
     def extract(  # noqa: PLR0912
         self,
         company_facts: dict[str, Any],
@@ -331,7 +357,7 @@ class StatementSchema:
             cross_targets = (
                 cross_identities.get(row_def.tag) if cross_identities else None
             )
-            values, sources = self.extract_row_values(
+            values, sources, filing_refs = self.extract_row_values_with_meta(
                 facts,
                 row_def,
                 frequency,
@@ -344,10 +370,15 @@ class StatementSchema:
             )
             values = {d: v for d, v in values.items() if d in filing_dates}
             sources = {d: s for d, s in sources.items() if d in filing_dates}
+            filing_refs = {d: r for d, r in filing_refs.items() if d in filing_dates}
 
             for broad, narrow in CHAIN_SUBSETS.get(row_def.tag, ()):
                 narrow_ns, narrow_tag = narrow.split(":")
-                narrow_values, narrow_sources = self.extract_row_values(
+                (
+                    narrow_values,
+                    narrow_sources,
+                    narrow_filing_refs,
+                ) = self.extract_row_values_with_meta(
                     facts,
                     dataclasses.replace(
                         row_def,
@@ -373,6 +404,7 @@ class StatementSchema:
                     ):
                         values[d] = n_val
                         sources[d] = narrow_sources.get(d, narrow)
+                        filing_refs[d] = narrow_filing_refs.get(d)
 
             if (
                 apply_cf_sign
@@ -395,6 +427,7 @@ class StatementSchema:
                     period_type=row_def.period_type,
                     values=values,
                     sources=sources,
+                    filing_refs=filing_refs,
                 )
             )
 
@@ -419,13 +452,16 @@ class StatementSchema:
             )
 
             if eop_row and eop_def:
-                standalone, standalone_src = extract_row_values(
-                    facts, eop_def, frequency, currency
-                )
+                (
+                    standalone,
+                    standalone_src,
+                    standalone_refs,
+                ) = extract_row_values_with_meta(facts, eop_def, frequency, currency)
                 for date in filing_dates:
                     if date not in eop_row.values and date in standalone:
                         eop_row.values[date] = standalone[date]
                         eop_row.sources[date] = standalone_src.get(date, "standalone")
+                        eop_row.filing_refs[date] = standalone_refs.get(date)
 
         if not skip_imputation:
             result_rows, diagnostics = impute(
@@ -451,6 +487,7 @@ class StatementSchema:
                         prev_val = eop_row.values.get(prev_date)
                         if prev_val is not None:
                             bop_row.values[date] = prev_val
+                            bop_row.clear_filing(date)
                             bop_row.sources[date] = (
                                 f"derived: cash_at_end_of_period({prev_date})"
                             )
@@ -504,6 +541,7 @@ class StatementSchema:
                             )
                         ):
                             _nc.values[date] = _ev - _bv
+                            _nc.clear_filing(date)
                             _nc.sources[date] = (
                                 "corrected: cash_at_end_of_period"
                                 " - cash_at_beginning_of_period"
@@ -511,6 +549,7 @@ class StatementSchema:
                             _apply_hierarchical_articulation(result_rows, {date})
                         elif "derived:" in _bop_src:
                             _bop.values[date] = _ev - _nv
+                            _bop.clear_filing(date)
                             _bop.sources[date] = (
                                 "identity-enforced: cash_at_end_of_period"
                                 " - net_change_in_cash"
@@ -523,6 +562,7 @@ class StatementSchema:
                             "imputed:" in _nc_src
                         ):  # pragma: no cover - bop is always derived
                             _nc.values[date] = _ev - _bv
+                            _nc.clear_filing(date)
                             _nc.sources[date] = (
                                 "identity-enforced: cash_at_end_of_period"
                                 " - cash_at_beginning_of_period"
@@ -531,6 +571,7 @@ class StatementSchema:
                             "standalone" in _eop_src
                         ):  # pragma: no cover - bop is always derived
                             _eop.values[date] = _bv + _nv
+                            _eop.clear_filing(date)
                             _eop.sources[date] = (
                                 "identity-enforced: cash_at_beginning_of_period"
                                 " + net_change_in_cash"
@@ -659,6 +700,7 @@ class StatementSchema:
                 continue
 
             prov_row.values[date] = prov_row.values.get(date, 0) + add
+            prov_row.clear_filing(date)
             prov_row.sources[date] = (
                 f"{src}+us-gaap:{_UNFUNDED_PROVISION_TAG}(combined)"
             )
@@ -819,6 +861,9 @@ class StatementSchema:
                 row.values = {d: v for d, v in row.values.items() if d in common_dates}
                 row.sources = {
                     d: s for d, s in row.sources.items() if d in common_dates
+                }
+                row.filing_refs = {
+                    d: r for d, r in row.filing_refs.items() if d in common_dates
                 }
 
         if frequency == "quarterly":

@@ -75,7 +75,16 @@ CASES = [
 _IDS = [c[2] + ("_growth" if "Growth" in c[0].__name__ else "") for c in CASES]
 
 
-def _record(period_ending, fiscal_year, tag, value, source="10-K"):
+def _record(  # noqa: PLR0917
+    period_ending,
+    fiscal_year,
+    tag,
+    value,
+    source="10-K",
+    accession=None,
+    form=None,
+    filed=None,
+):
     return {
         "period_ending": period_ending,
         "fiscal_period": "FY",
@@ -84,6 +93,9 @@ def _record(period_ending, fiscal_year, tag, value, source="10-K"):
         "tag": tag,
         "value": value,
         "source": source,
+        "accession": accession,
+        "form": form,
+        "filed": filed,
         "label": tag.replace("_", " ").title(),
         "description": "synthetic",
         "parent": None,
@@ -148,6 +160,38 @@ def test_transform_data_diagnostics_and_serializer(fetcher, data_cls, statement,
     assert all(
         not (isinstance(v, float) and isnan(v)) for row in dumped for v in row.values()
     )
+
+
+@pytest.mark.parametrize("fetcher, data_cls, statement, tag", CASES[:3], ids=_IDS[:3])
+def test_transform_data_filings_metadata(fetcher, data_cls, statement, tag):
+    """Filing identifiers are exposed per field and period alongside sources."""
+    records = [
+        _record(
+            "2023-12-31",
+            2023,
+            tag,
+            100.0,
+            source=f"us-gaap:{tag}",
+            accession="0000000001-24-000001",
+            form="10-K",
+            filed="2024-02-15",
+        ),
+        _record("2022-12-31", 2022, tag, 90.0, source="imputed: a - b"),
+    ]
+    data = {"result": _result(statement, records, []), "statement": statement}
+    result = fetcher.transform_data(SimpleNamespace(limit=None), data)
+
+    filings = result.metadata["fields"][tag]["filings"]
+    assert filings["2023-12-31"] == {
+        "accession": "0000000001-24-000001",
+        "form": "10-K",
+        "filed": "2024-02-15",
+    }
+    assert filings["2022-12-31"] == {
+        "accession": None,
+        "form": None,
+        "filed": None,
+    }
 
 
 @pytest.mark.parametrize("fetcher, data_cls, statement, tag", CASES, ids=_IDS)

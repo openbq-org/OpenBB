@@ -24,6 +24,7 @@ from openbb_sec.utils.statement_schema._types import (
     ANNUAL_PERIOD_FORMS,
     PRELIMINARY_FORMS,
     SEMI_ANNUAL_FORMS,
+    FilingRef,
     Frequency,
     RowDef,
     ScaledFacts,
@@ -56,6 +57,15 @@ def _get_unit_data(
         return next(iter(units.values()))
 
     return None
+
+
+def _filing_ref(entry: dict[str, Any]) -> FilingRef:
+    """Return the filing identifiers carried by a Company Facts entry."""
+    return FilingRef(
+        accession=entry.get("accn") or None,
+        form=entry.get("form") or None,
+        filed=entry.get("filed") or None,
+    )
 
 
 _EXPONENTS = tuple(round(log10(s)) for s in FILER_SCALES)
@@ -529,7 +539,7 @@ def _get_ytd9_values(
     return result
 
 
-def extract_row_values(  # noqa: PLR0912
+def _extract_row_values_with_meta(  # noqa: PLR0912
     facts: dict[str, Any],
     row: RowDef,
     frequency: Frequency = "annual",
@@ -539,16 +549,17 @@ def extract_row_values(  # noqa: PLR0912
     statement: str = "",
     include_preliminary: bool = False,
     annual_ref_map: dict[str, str] | None = None,
-) -> tuple[dict[str, float], dict[str, str]]:
+) -> tuple[dict[str, float], dict[str, str], dict[str, FilingRef | None]]:
     """Extract values for a single schema row across all periods."""
     period_type = row.period_type
     values_by_date: dict[str, float] = {}
     sources_by_date: dict[str, str] = {}
+    filing_refs_by_date: dict[str, FilingRef | None] = {}
     _base_forms = ANNUAL_PERIOD_FORMS if frequency == "annual" else ALL_FORMS
     allowed_forms = (
         _base_forms | PRELIMINARY_FORMS if include_preliminary else _base_forms
     )
-    tag_candidates: list[dict[str, dict[str, float]]] = []
+    tag_candidates: list[dict[str, dict[str, tuple[float, FilingRef | None]]]] = []
     collect_ytd = (
         frequency == "quarterly" and period_type == "duration" and row.unit != "shares"
     )
@@ -576,7 +587,7 @@ def extract_row_values(  # noqa: PLR0912
 
             continue
 
-        entries_by_date: dict[str, dict[str, float]] = {}
+        entries_by_date: dict[str, dict[str, tuple[float, FilingRef | None]]] = {}
         _dur_by_date: dict[str, dict[str, int]] = {}
         ytd_entries_by_date: dict[str, dict[str, tuple[str, float]]] = {}
         net_side = NET_POSITIONS.get(f"{xbrl_entry['namespace']}:{xbrl_entry['tag']}")
@@ -657,7 +668,7 @@ def extract_row_values(  # noqa: PLR0912
             if filed not in entries_by_date[end_date] or days < _dur_by_date[
                 end_date
             ].get(filed, 9999):
-                entries_by_date[end_date][filed] = val
+                entries_by_date[end_date][filed] = (val, _filing_ref(entry))
                 _dur_by_date[end_date][filed] = days
 
         tag_candidates.append(entries_by_date)
@@ -696,10 +707,11 @@ def extract_row_values(  # noqa: PLR0912
                 filings = tc.get(end_date)
                 if not filings:
                     continue
-                for val in filings.values():
+                for _filed, (val, ref) in filings.items():
                     if isclose(val, target_val, rel_tol=1e-5, abs_tol=1.0):
                         values_by_date[end_date] = val
                         rank_by_date[end_date] = i
+                        filing_refs_by_date[end_date] = ref
                         xbrl_e = row.xbrl_tags[i]
                         sources_by_date[end_date] = (
                             f"{xbrl_e['namespace']}:{xbrl_e['tag']}(identity_lock:{statement})"
@@ -717,7 +729,9 @@ def extract_row_values(  # noqa: PLR0912
             filings = tc.get(end_date)
 
             if filings and ref_filed in filings:
-                values_by_date[end_date] = filings[ref_filed]
+                val, ref = filings[ref_filed]
+                values_by_date[end_date] = val
+                filing_refs_by_date[end_date] = ref
                 rank_by_date[end_date] = i
                 xbrl_e = row.xbrl_tags[i]
                 sources_by_date[end_date] = f"{xbrl_e['namespace']}:{xbrl_e['tag']}"
@@ -729,7 +743,9 @@ def extract_row_values(  # noqa: PLR0912
                 if filings:
                     before = [f for f in filings if f <= ref_filed]
                     best = max(before) if before else min(filings)
-                    values_by_date[end_date] = filings[best]
+                    val, ref = filings[best]
+                    values_by_date[end_date] = val
+                    filing_refs_by_date[end_date] = ref
                     rank_by_date[end_date] = n_tags + i
                     xbrl_e = row.xbrl_tags[i]
                     sources_by_date[end_date] = (
@@ -882,6 +898,7 @@ def extract_row_values(  # noqa: PLR0912
                         if not has_standalone and has_ytd and adjacent:
                             ytd_val, ytd_src = ytd_map[d]
                             values_by_date[d] = ytd_val - prev_cum
+                            filing_refs_by_date.pop(d, None)
                             sources_by_date[d] = f"ytd_derived({ytd_src})"
 
                         if has_ytd:
@@ -926,6 +943,7 @@ def extract_row_values(  # noqa: PLR0912
 
                     q_labels = "+".join(f"Q{i + 1}[{s}]" for i, s in enumerate(q_srcs))
                     values_by_date[fy_end] = base_val - q_sum
+                    filing_refs_by_date.pop(fy_end, None)
                     sources_by_date[fy_end] = f"Q4: FY[{base_src}] \u2212 ({q_labels})"
                 elif (
                     fy_start in nine_months
@@ -940,6 +958,7 @@ def extract_row_values(  # noqa: PLR0912
 
                     if base is not None:
                         values_by_date[fy_end] = base[1] - nine_val
+                        filing_refs_by_date.pop(fy_end, None)
                         sources_by_date[fy_end] = (
                             f"Q4: FY[{base[2]}] \u2212 9M[{nine_src}]"
                         )
@@ -958,11 +977,64 @@ def extract_row_values(  # noqa: PLR0912
                     if abs(interim_days - fy_days / 2) <= 45:
                         h1_src = sources_by_date.get(interim_date, "")
                         values_by_date[fy_end] = fy_val - q_sum
+                        filing_refs_by_date.pop(fy_end, None)
                         sources_by_date[fy_end] = (
                             f"H2: FY[{fy_xbrl_src}] \u2212 H1[{h1_src}]"
                         )
 
-    return values_by_date, sources_by_date
+    return values_by_date, sources_by_date, filing_refs_by_date
+
+
+def extract_row_values(
+    facts: dict[str, Any],
+    row: RowDef,
+    frequency: Frequency = "annual",
+    currency: str = "USD",
+    ref_filed_map: dict[str, str] | None = None,
+    cross_targets: dict[str, float] | None = None,
+    statement: str = "",
+    include_preliminary: bool = False,
+    annual_ref_map: dict[str, str] | None = None,
+) -> tuple[dict[str, float], dict[str, str]]:
+    """Extract values for a single schema row across all periods."""
+    values, sources, _ = _extract_row_values_with_meta(
+        facts,
+        row,
+        frequency=frequency,
+        currency=currency,
+        ref_filed_map=ref_filed_map,
+        cross_targets=cross_targets,
+        statement=statement,
+        include_preliminary=include_preliminary,
+        annual_ref_map=annual_ref_map,
+    )
+
+    return values, sources
+
+
+def extract_row_values_with_meta(
+    facts: dict[str, Any],
+    row: RowDef,
+    frequency: Frequency = "annual",
+    currency: str = "USD",
+    ref_filed_map: dict[str, str] | None = None,
+    cross_targets: dict[str, float] | None = None,
+    statement: str = "",
+    include_preliminary: bool = False,
+    annual_ref_map: dict[str, str] | None = None,
+) -> tuple[dict[str, float], dict[str, str], dict[str, FilingRef | None]]:
+    """Extract values for a single schema row, including filing metadata."""
+    return _extract_row_values_with_meta(
+        facts,
+        row,
+        frequency=frequency,
+        currency=currency,
+        ref_filed_map=ref_filed_map,
+        cross_targets=cross_targets,
+        statement=statement,
+        include_preliminary=include_preliminary,
+        annual_ref_map=annual_ref_map,
+    )
 
 
 def compute_ref_filings(

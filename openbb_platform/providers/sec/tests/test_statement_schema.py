@@ -44,10 +44,12 @@ from openbb_sec.utils.statement_schema._extraction import (
     _get_ytd9_values,
     compute_ref_filings,
     extract_row_values,
+    extract_row_values_with_meta,
     rescaled_facts,
 )
 from openbb_sec.utils.statement_schema._types import (
     SUPERSEDED_SUFFIX,
+    FilingRef,
     RowDef,
     RowResult,
     ScaledFacts,
@@ -1031,6 +1033,70 @@ class TestExtractRowValues:
         assert vals["2023-12-31"] == 500.0
         assert srcs["2023-12-31"] == "us-gaap:Revenues"
 
+    def test_direct_value_carries_filing_ref(self):
+        facts = _facts(
+            [
+                (
+                    "us-gaap",
+                    "Revenues",
+                    "USD",
+                    [
+                        _entry(
+                            "2023-12-31",
+                            "2023-01-01",
+                            val=500.0,
+                            accn="0000000001-24-000001",
+                            filed="2024-02-15",
+                        )
+                    ],
+                )
+            ]
+        )
+        row = _rd("total_revenue", xbrl=[("Revenues", "us-gaap")])
+        _, _, refs = extract_row_values_with_meta(facts, row, "annual", "USD")
+        assert refs["2023-12-31"] == FilingRef(
+            accession="0000000001-24-000001",
+            form="10-K",
+            filed="2024-02-15",
+        )
+
+    def test_ytd_derived_value_has_no_filing_ref(self):
+        facts = _facts(
+            [
+                (
+                    "us-gaap",
+                    "A",
+                    "USD",
+                    [
+                        _entry("2023-03-31", "2023-01-01", form="10-Q", val=100.0),
+                        _entry("2023-06-30", "2023-01-01", form="10-Q", val=200.0),
+                    ],
+                ),
+                (
+                    "us-gaap",
+                    "B",
+                    "USD",
+                    [
+                        _entry("2023-03-31", "2023-01-01", form="10-Q", val=205.0),
+                        _entry("2023-06-30", "2023-04-01", form="10-Q", val=207.0),
+                    ],
+                ),
+            ]
+        )
+        row = _rd(
+            "depreciation_and_amortization",
+            xbrl=[("A", "us-gaap"), ("B", "us-gaap")],
+        )
+        _, _, refs = extract_row_values_with_meta(
+            facts,
+            row,
+            "quarterly",
+            "USD",
+            cross_targets={"2023-03-31": 100.0},
+            statement="cash_flow",
+        )
+        assert refs.get("2023-06-30") is None
+
     def test_instant_balance_sheet(self):
         facts = _facts(
             [("us-gaap", "Assets", "USD", [_entry("2023-12-31", val=999.0)])]
@@ -1612,6 +1678,20 @@ class TestBLKEndToEnd:
             and r["period_ending"] == "2025-12-31"
         )
         assert ta == tle
+
+        # Directly reported values cite their filing; derived values do not.
+        direct = [r for r in res.income_statement if r["accession"]]
+        assert direct
+        derived = [
+            r
+            for r in res.income_statement
+            if r["source"].startswith(("imputed", "Q4:", "H2:", "ytd_derived"))
+        ]
+        assert derived
+        assert all(
+            r["accession"] is None and r["form"] is None and r["filed"] is None
+            for r in derived
+        )
 
     def test_quarterly_pipeline_runs_and_aligns(self, blk_facts):
         res = resolve_company_facts(blk_facts, period="quarterly")

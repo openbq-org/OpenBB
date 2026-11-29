@@ -23,12 +23,14 @@ from openbb_sec.utils.statement_schema._imputation import (
     _format_impute_source,
     _formula_terms,
     _net_change_from_balances,
+    _prune_filing_refs,
     _resolve_sign_flips,
     _run_imputation_passes,
     impute,
     reconcile_fiscal_year_ends,
 )
 from openbb_sec.utils.statement_schema._types import (
+    FilingRef,
     RowDef,
     RowResult,
     StatementResult,
@@ -123,6 +125,26 @@ class TestFormatImputeSource:
 
     def test_single_negative_leading_minus(self):
         assert _format_impute_source("p", [("a", -1)]) == "p: -a"
+
+
+class TestPruneFilingRefs:
+    def test_keeps_only_direct_sources(self):
+        ref = FilingRef(accession="a", form="10-K", filed="2024-02-15")
+        direct = _rr("revenue", {_D: 1.0}, sources={_D: "us-gaap:Revenues"})
+        direct.filing_refs[_D] = ref
+        derived = _rr("cost", {_D: 1.0}, sources={_D: "imputed: a - b"})
+        derived.filing_refs[_D] = ref
+        standalone = _rr("eps", {_D: 1.0}, sources={_D: "standalone"})
+        standalone.filing_refs[_D] = ref
+        missing = _rr("other", {_D: 1.0}, sources={})
+        missing.filing_refs[_D] = ref
+
+        _prune_filing_refs([direct, derived, standalone, missing])
+
+        assert direct.filing_refs[_D] == ref
+        assert not derived.filing_refs
+        assert standalone.filing_refs[_D] == ref
+        assert not missing.filing_refs
 
 
 class TestRunImputationPasses:
@@ -1658,6 +1680,33 @@ class TestResolveSignFlips:
         treasury = _by_tag(rows, "treasury_stock")
         assert treasury.values[_D] == 40 * _M
         assert treasury.sources[_D] == "us-gaap:TreasuryStockValue(sign-resolved)"
+
+    def test_sign_resolution_updates_filing_ref(self):
+        rows = self._equity(-40)
+        facts = {
+            "us-gaap": {
+                "TreasuryStockValue": {
+                    "units": {
+                        "USD": [
+                            {
+                                **_inst(_D, -40 * _M, filed="2024-02-15"),
+                                "accn": "0000000001-24-000001",
+                            },
+                            {
+                                **_inst(_D, 40 * _M, filed="2025-02-15"),
+                                "accn": "0000000001-25-000001",
+                            },
+                        ]
+                    }
+                }
+            }
+        }
+        _resolve_sign_flips(rows, {_D}, facts, "annual", set(), [])
+        assert _by_tag(rows, "treasury_stock").filing_refs[_D] == FilingRef(
+            accession="0000000001-25-000001",
+            form="10-K",
+            filed="2025-02-15",
+        )
 
     def test_parent_derived_by_rule(self):
         rows = self._equity(-40, parent=None) + [

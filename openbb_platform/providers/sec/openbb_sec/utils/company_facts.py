@@ -158,6 +158,26 @@ def _calendar_quarter(date_str: str) -> str:
     return f"Q{(month - 1) // 3 + 1}"
 
 
+def field_filings(
+    records: list[dict[str, Any]],
+) -> dict[str, dict[str, dict[str, str | None]]]:
+    """Group record filing identifiers by field tag and period end.
+
+    Every value maps to its three ``Company Facts`` identifiers, which are
+    ``None`` when the value was calculated rather than directly reported.
+    """
+    grouped: dict[str, dict[str, dict[str, str | None]]] = defaultdict(dict)
+
+    for rec in records:
+        grouped[rec["tag"]][rec["period_ending"]] = {
+            "accession": rec.get("accession"),
+            "form": rec.get("form"),
+            "filed": rec.get("filed"),
+        }
+
+    return dict(grouped)
+
+
 def _build_records(
     result: Any,
     fiscal_years: list[int] | None = None,
@@ -167,7 +187,7 @@ def _build_records(
     Each record represents one **line-item in one period** and includes:
         fiscal_year, fiscal_period, calendar_year, calendar_period,
         period_ending, tag, label, description, sequence, factor,
-        balance, unit, currency, value, source
+        balance, unit, currency, value, source, accession, form, filed
     """
     records: list[dict[str, Any]] = []
     currency = result.currency
@@ -219,6 +239,8 @@ def _build_records(
                 else:
                     source_str = f"imputed-zero: {source_str}"
 
+            ref = r.filing_refs.get(date)
+
             records.append(
                 {
                     "period_ending": date,
@@ -242,6 +264,9 @@ def _build_records(
                     "currency": currency,
                     "value": val,
                     "source": source_str,
+                    "accession": ref.accession if ref else None,
+                    "form": ref.form if ref else None,
+                    "filed": ref.filed if ref else None,
                 }
             )
 
@@ -308,6 +333,9 @@ def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "currency": anchor["currency"],
                     "value": ttm_val,
                     "source": f"TTM: {method}({' + '.join(dates)})",
+                    "accession": None,
+                    "form": None,
+                    "filed": None,
                     "frequency": "ttm",
                 }
             )
@@ -390,6 +418,9 @@ def _pct_record(
             f" / {prior['period_ending']}: {prior['value']} - 1)"
             f" = {round(pct, 2)}%"
         ),
+        "accession": None,
+        "form": None,
+        "filed": None,
         "frequency": freq,
     }
 

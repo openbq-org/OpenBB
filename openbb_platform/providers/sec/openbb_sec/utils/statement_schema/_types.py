@@ -73,6 +73,15 @@ class RowDef:
     xbrl_tags: tuple[dict[str, str], ...]  # ({"tag": ..., "namespace": ...}, ...)
 
 
+@dataclass(frozen=True)
+class FilingRef:
+    """The Company Facts entry a directly reported value came from."""
+
+    accession: str | None = None
+    form: str | None = None
+    filed: str | None = None
+
+
 @dataclass
 class RowResult:
     """Extracted values for one standardized row."""
@@ -91,6 +100,11 @@ class RowResult:
         default_factory=dict
     )  # {date: "ns:Tag" or "imputed: ..."}
     date_factors: dict[str, str] = field(default_factory=dict)
+    filing_refs: dict[str, FilingRef | None] = field(default_factory=dict)
+
+    def clear_filing(self, date: str) -> None:
+        """Drop the filing metadata for a value that is no longer directly reported."""
+        self.filing_refs.pop(date, None)
 
     def factor_on(self, date: str) -> str:
         """Factor for a period: the period override, else the schema factor."""
