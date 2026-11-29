@@ -1,5 +1,6 @@
 """Shared accessors for the Deribit public API."""
 
+from datetime import UTC
 from typing import Any
 
 MAX_CHART_WINDOWS = 15
@@ -42,6 +43,32 @@ def from_day_number(value: Any) -> Any:
         if value is not None
         else None
     )
+
+
+def days_to_expiration(expiration_timestamp: Any, now: float) -> int:
+    """Return the whole days left before a contract expires.
+
+    The days are counted to the instant the exchange expires the contract, not
+    to its calendar date. A date is read in the timezone of the machine asking,
+    so the same contract would count a different number of days from one place
+    to the next. Part of a day is dropped: a contract with hours left is at zero
+    days, as is one that has already expired.
+
+    Parameters
+    ----------
+    expiration_timestamp : Any
+        When the contract expires, in milliseconds since the epoch.
+    now : float
+        The time to count from, in milliseconds since the epoch.
+
+    Returns
+    -------
+    int
+        The whole days left, never fewer than zero.
+    """
+    left = (float(expiration_timestamp) - now) / (SECONDS_PER_DAY * 1000)
+
+    return max(int(left), 0)
 
 
 def reject_options_by_settlement(currency: str, kind: "str | None") -> None:
@@ -492,12 +519,12 @@ async def get_futures_curve_by_hours_ago(symbol: str, hours: int) -> list[dict]:
         the exchange published no candle for is left out, because a curve that
         carries the current price under a past label is not a past curve.
     """
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from openbb_deribit.utils.client import gather
 
     symbols = await get_futures_curve_symbols(symbol)
-    now = datetime.now(timezone.utc).replace(microsecond=0, second=0, minute=0)
+    now = datetime.now(UTC).replace(microsecond=0, second=0, minute=0)
     target = to_timestamp(now - timedelta(hours=hours))
     start = to_timestamp(now - timedelta(hours=hours + CURVE_LOOKBACK_HOURS))
     results = await gather(

@@ -1,6 +1,6 @@
 ---
-name: build_workspace_app
-description: This guide covers the full lifecycle of building, running, and serving a custom OpenBB Workspace application from an extension project scaffolded by `openbb-cookiecutter`. It assumes the project shell already exists (see the `develop_extension` skill for scaffolding instructions).
+name: build-workspace-app
+description: This guide covers the full lifecycle of building, running, and serving a custom OpenBB Workspace application from an extension project scaffolded by `openbb-cookiecutter`. It assumes the project shell already exists (see the `develop-extension` skill for scaffolding instructions).
 ---
 
 # Build and Run OpenBB Workspace Applications
@@ -8,7 +8,7 @@ description: This guide covers the full lifecycle of building, running, and serv
 This guide covers the full lifecycle of building, running, and serving a custom
 OpenBB Workspace application from an extension project scaffolded by
 `openbb-cookiecutter`. It assumes the project shell already exists
-(see the `develop_extension` skill for scaffolding instructions).
+(see the `develop-extension` skill for scaffolding instructions).
 
 ---
 
@@ -733,7 +733,7 @@ openbb-api --app ./my_app.py --editable --host 0.0.0.0 --port 6900
 
 When a user asks "Build me a Workspace application that does X":
 
-1. **Scaffold** the project with `openbb-cookiecutter` (see `develop_extension` skill).
+1. **Scaffold** the project with `openbb-cookiecutter` (see `develop-extension` skill).
 2. **Remove** example files and clean up boilerplate.
 3. **Implement fetchers** for each data source in `providers/<name>/models/`.
 4. **Register fetchers** in `providers/<name>/__init__.py` via `fetcher_dict`.

@@ -701,7 +701,6 @@ SCHEMA_CHOICES_LIMIT = 100
 
 FLAT_GROUPS = (
     "crude_oil_imports",
-    "international",
     "seds",
     "total_energy",
 )
@@ -715,7 +714,6 @@ EXTRA_DATA_FIELDS: dict[str, dict[str, str]] = {
     "ieo": {"unit": "Unit of the value."},
     "seds": {"unit": "Unit of the value."},
     "total_energy": {"unit": "Unit of the value."},
-    "international": {},
 }
 
 
@@ -1088,7 +1086,6 @@ DATASET_GROUPS_EMIT = (
     "densified_biomass",
     "nuclear_outages",
     "crude_oil_imports",
-    "international",
     "seds",
     "total_energy",
     "aeo",
@@ -1243,7 +1240,7 @@ def main() -> int:
             "--python",
             sys.executable,
             "--ignore",
-            "unresolved-import",
+            "import-not-found",
             str(MODELS_ROOT),
         ],
         cwd=MODELS_ROOT.parent.parent,

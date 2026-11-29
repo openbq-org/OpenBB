@@ -9,6 +9,7 @@ quoted volatility instead.
 """
 
 import asyncio
+from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -63,12 +64,12 @@ def _rows(quotes: list, specs: dict, spot: float) -> list:
     quote currency at the index level, which is what the chain endpoint does and
     what the valuation layer expects.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    from openbb_deribit.utils.helpers import from_timestamp
+    from openbb_deribit.utils.helpers import days_to_expiration, from_timestamp
     from openbb_deribit.utils.options.greeks import SECONDS_PER_YEAR, greeks
 
-    now = datetime.now(timezone.utc).timestamp()
+    now = datetime.now(UTC).timestamp()
     built: list[dict] = []
 
     for quote in quotes:
@@ -88,7 +89,7 @@ def _rows(quotes: list, specs: dict, spot: float) -> list:
             {
                 "contract_symbol": name,
                 "expiration": from_timestamp(spec["expiration_timestamp"]).date(),
-                "dte": max(int(years * 365), 0),
+                "dte": days_to_expiration(spec["expiration_timestamp"], now * 1000),
                 "strike": strike,
                 "option_type": option_type,
                 "contract_size": float(spec.get("contract_size") or 1),

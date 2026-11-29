@@ -85,12 +85,15 @@ class FederalReserveDallasBankingFetcher(
         from openbb_federal_reserve.utils.dallas_survey import (
             BANKING_INDICATORS,
             parse_keyed_survey,
+            survey_sheet,
         )
         from openbb_federal_reserve.utils.workbook import pivot_wide
 
         records = parse_keyed_survey(
             data[0]["_raw"],
-            "CSV_BCS_Index_Results",
+            survey_sheet(
+                data[0]["_raw"], ("CSV_BCS_Index_Results", "BCS_Index_Results")
+            ),
             BANKING_INDICATORS,
             start_date=query.start_date,
             end_date=query.end_date,

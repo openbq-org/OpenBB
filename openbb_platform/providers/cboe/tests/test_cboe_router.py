@@ -299,6 +299,19 @@ class TestOptionsEndpoints:
 
         assert exc.value.status_code == 404
 
+    def test_chart_route_passes_a_refused_request_through(self):
+        """Cboe refusing the request is not reported as a missing symbol."""
+        from openbb_core.provider.utils.errors import UnauthorizedError
+
+        with (
+            patch(
+                "openbb_cboe.utils.options.data_handler.load_symbol",
+                new=AsyncMock(side_effect=UnauthorizedError("Cboe refused")),
+            ),
+            pytest.raises(UnauthorizedError, match="Cboe refused"),
+        ):
+            asyncio.run(options.surface_chart(symbol="SPY"))
+
     def test_surface_chart_builds_dte_range(self, options_chain):
         """Supplying either DTE bound builds a range for the builder."""
         with patch(
@@ -591,6 +604,15 @@ class TestAppsJson:
 
         assert apps
         assert set(apps[0]["tabs"]) == {"indices", "options", "optimizer", "futures"}
+
+    def test_constituents_open_on_an_index_with_a_file(self):
+        """The template's index is one Cboe publishes constituents for."""
+        import json
+
+        apps = json.dumps(asyncio.run(cboe_router.cboe_apps()))
+
+        assert "BUKENGY" not in apps
+        assert '"BUK100P"' in apps
 
     def test_standalone_ids_when_extensions_absent(self):
         """Standard-namespace IDs are swapped for the ``/cboe`` ones."""
