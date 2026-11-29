@@ -5,11 +5,18 @@ from unittest.mock import patch
 
 import openbb_finra
 
-EQUITY_KEYS = {"EquityInfo", "EquitySearch", "EquityShortInterest", "OTCAggregate"}
+EQUITY_KEYS = {
+    "EquityInfo",
+    "EquitySearch",
+    "EquityShortInterest",
+    "ShortVolume",
+    "OTCAggregate",
+}
 EQUITY_ALIASES = {
     "FinraEquityInfo",
     "FinraEquitySearch",
     "FinraEquityShortInterest",
+    "FinraShortVolume",
     "FinraOTCAggregate",
 }
 
@@ -72,4 +79,4 @@ class TestProvider:
         assert provider.name == "finra"
         assert provider.credentials == []
         assert provider.website == "https://www.finra.org/finra-data"
-        assert len(provider.fetcher_dict) == 8
+        assert len(provider.fetcher_dict) == 9

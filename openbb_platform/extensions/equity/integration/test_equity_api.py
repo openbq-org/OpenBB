@@ -1744,7 +1744,7 @@ def test_equity_shorts_fails_to_deliver(params, headers):
 
 @pytest.mark.parametrize(
     "params",
-    [{"symbol": "AAPL", "provider": "stockgrid"}],
+    [{"symbol": "AAPL", "provider": "finra"}],
 )
 @pytest.mark.integration
 def test_equity_shorts_short_volume(params, headers):

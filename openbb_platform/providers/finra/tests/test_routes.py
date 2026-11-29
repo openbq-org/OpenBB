@@ -40,6 +40,12 @@ class TestRoutes:
                 418,
             ),
             (
+                "/equity/shorts/short_volume",
+                {"symbol": "AAPL,BRK.B"},
+                "short_volume",
+                5,
+            ),
+            (
                 "/fixedincome/bond_prices",
                 {"cusip": "037833EH9,912810UG1,AAPL5231623"},
                 "bond_prices_lookup",

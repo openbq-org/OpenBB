@@ -37,13 +37,14 @@ openbb.build()
 | `equity.profile` | Identifiers, classification, prices, dividends, valuation ratios, and volatility of securities. |
 | `equity.darkpool.otc` | Weekly OTC and ATS share and trade volume - a symbol's full history, or the latest week of a tier. |
 | `equity.shorts.short_interest` | Bi-monthly consolidated short interest and days to cover, back to 2017. |
+| `equity.shorts.short_volume` | Daily Reg SHO short sale volume by reporting facility, back to 2025. |
 | `fixedincome.bonds` | Every TRACE-reported bond of one type - CA, TS, TBA, MBS, ABS, or CMO - with its reference data and last sale. |
 | `fixedincome.bond_prices` | Search TRACE-reported bonds - reference data with the last reported sale. |
 | `fixedincome.bond_historical` | Daily end-of-day TRACE prices and yields of bonds. |
 
 ## Sources
 
-**FINRA Query API** (`api.finra.org`) serves the OTC transparency and short interest datasets. Each symbol's full history is read in one request - the weekly summary back to December 2021, the consolidated short interest back to December 2017. Without a symbol, `equity.darkpool.otc` ranks every symbol of the tier's latest published week by share volume.
+**FINRA Query API** (`api.finra.org`) serves the OTC transparency and short interest datasets. Each symbol's full history is read in one request - the weekly summary back to December 2021, the consolidated short interest back to December 2017, and the daily Reg SHO short sale volume back to 2025. Without a symbol, `equity.darkpool.otc` ranks every symbol of the tier's latest published week by share volume.
 
 **The security list** is FINRA's traded universe - every symbol in the latest week of OTC and ATS volume for each tier, about 21,000 - classified by the Market Data Center.
 The classification of every symbol known at build time ships in `openbb_finra/assets/security_types.json.gz`, so a call reads the current universe in a handful of requests and looks up only the symbols that are new since the build.
@@ -78,6 +79,7 @@ The equity commands are served there only when `openbb-equity` is absent, and `f
 | `EquityInfo` | `openbb-equity` | `finra.equity.profile` |
 | `OTCAggregate` | `openbb-equity` | `finra.equity.darkpool.otc` |
 | `EquityShortInterest` | `openbb-equity` | `finra.equity.shorts.short_interest` |
+| `ShortVolume` | `openbb-equity` | `finra.equity.shorts.short_volume` |
 | `BondPrices` | `openbb-fixedincome` | `finra.fixedincome.bond_prices` |
 
 `finra.equity.securities`, `finra.fixedincome.bonds`, and `finra.fixedincome.bond_historical` have no standard model and are always served by this extension.

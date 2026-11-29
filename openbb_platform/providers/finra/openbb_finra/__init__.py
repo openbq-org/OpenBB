@@ -11,6 +11,7 @@ from openbb_finra.models.equity_info import FinraEquityInfoFetcher
 from openbb_finra.models.equity_list import FinraEquityListFetcher
 from openbb_finra.models.equity_search import FinraEquitySearchFetcher
 from openbb_finra.models.equity_short_interest import FinraShortInterestFetcher
+from openbb_finra.models.equity_short_volume import FinraShortVolumeFetcher
 from openbb_finra.models.otc_aggregate import FinraOTCAggregateFetcher
 
 EQUITY_INSTALLED = find_spec("openbb_equity") is not None
@@ -29,6 +30,9 @@ _fetcher_dict: dict = {
     ),
     _key("EquityShortInterest", "FinraEquityShortInterest", EQUITY_INSTALLED): (
         FinraShortInterestFetcher
+    ),
+    _key("ShortVolume", "FinraShortVolume", EQUITY_INSTALLED): (
+        FinraShortVolumeFetcher
     ),
     _key("OTCAggregate", "FinraOTCAggregate", EQUITY_INSTALLED): (
         FinraOTCAggregateFetcher
