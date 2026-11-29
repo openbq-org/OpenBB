@@ -1,6 +1,6 @@
 """OpenBB EIA provider helpers."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from async_lru import alru_cache
 from openbb_core.app.model.abstract.error import OpenBBError
@@ -100,7 +100,7 @@ async def download_excel_file(url: str, use_cache: bool = True) -> "ExcelFile":
     from openbb_core.provider.utils.helpers import amake_request
     from pandas import ExcelFile
 
-    async def callback(response, _) -> "ExcelFile":
+    async def callback(response, _) -> Any:
         return ExcelFile(BytesIO(await response.read()), engine="calamine")
 
     if use_cache is False:
@@ -108,6 +108,6 @@ async def download_excel_file(url: str, use_cache: bool = True) -> "ExcelFile":
         download_excel_file.cache_invalidate(url, False)
 
     try:
-        return await amake_request(url, response_callback=callback)  # ty: ignore[invalid-return-type,invalid-argument-type]
+        return cast("ExcelFile", await amake_request(url, response_callback=callback))
     except Exception as e:
         raise OpenBBError(f"Error downloading the file from the EIA site -> {e}") from e
