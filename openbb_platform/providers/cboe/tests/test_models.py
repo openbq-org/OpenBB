@@ -253,19 +253,62 @@ class TestEquityHistorical:
 class TestIndexHistorical:
     """Index historical routing and transforms."""
 
-    def test_daily_reads_the_published_history_files(self):
+    def test_daily_reads_the_published_history_files(self, index_directory):
         """Daily levels come from the per-symbol full-history files."""
         query = CboeIndexHistoricalFetcher.transform_query({"symbol": "VIX,SPX"})
         history = [{"date": "01/02/1990", "close": "17.24"}]
 
-        with patch(
-            "openbb_cboe.utils.helpers.get_index_history",
-            new=AsyncMock(return_value=history),
-        ) as helper:
+        with (
+            patch(
+                "openbb_cboe.utils.helpers.get_index_directory",
+                new=AsyncMock(return_value=index_directory),
+            ),
+            patch(
+                "openbb_cboe.utils.helpers.get_index_history",
+                new=AsyncMock(return_value=history),
+            ) as helper,
+        ):
             raw = asyncio.run(CboeIndexHistoricalFetcher.aextract_data(query, None))
 
         assert [item["symbol"] for item in raw] == ["VIX", "SPX"]
         assert helper.await_count == 2
+
+    def test_daily_eu_index_reads_the_european_history(self, index_directory):
+        """Cboe Europe indices have their own history files."""
+        query = CboeIndexHistoricalFetcher.transform_query(
+            {"symbol": "^buk100p,VIX", "start_date": "2026-11-26"}
+        )
+        eu_history = [
+            {"date": "2026-11-26", "close": 1049.9083991949444},
+            {"date": "2026-11-27", "close": 1058.5934579053176},
+        ]
+        us_history = [{"date": "11/27/2026", "close": "16.3"}]
+
+        with (
+            patch(
+                "openbb_cboe.utils.helpers.get_index_directory",
+                new=AsyncMock(return_value=index_directory),
+            ),
+            patch(
+                "openbb_cboe.utils.helpers.get_eu_index_history",
+                new=AsyncMock(return_value=eu_history),
+            ) as eu_helper,
+            patch(
+                "openbb_cboe.utils.helpers.get_index_history",
+                new=AsyncMock(return_value=us_history),
+            ) as us_helper,
+        ):
+            raw = asyncio.run(CboeIndexHistoricalFetcher.aextract_data(query, None))
+
+        results = CboeIndexHistoricalFetcher.transform_data(query, raw)
+
+        eu_helper.assert_awaited_once_with("^BUK100P", use_cache=True)
+        us_helper.assert_awaited_once_with("VIX", use_cache=True)
+        assert [(r.symbol, r.date, r.close) for r in results] == [
+            ("BUK100P", date(2026, 11, 26), 1049.9083991949444),
+            ("BUK100P", date(2026, 11, 27), 1058.5934579053176),
+            ("VIX", date(2026, 11, 27), 16.3),
+        ]
 
     def test_daily_transform_parses_us_date_format(self):
         """The published files use MM/DD/YYYY dates."""
@@ -495,6 +538,54 @@ class TestIndexSnapshots:
         assert raw[0]["symbol"] == "BUK100P"
         assert raw[0]["name"] == "Cboe UK 100"
         assert "name" not in raw[1]
+
+    def test_european_quotes_are_named_by_their_index(self, index_directory):
+        """European quotes carry the venue symbol, and the index in ``index``."""
+        query = CboeIndexSnapshotsFetcher.transform_query({"region": "eu"})
+
+        async def _eu(url, **kwargs):
+            return {
+                "data": [
+                    {"symbol": "^BUK100P-SL", "index": "BUK100P", "current_price": 1.0},
+                    {"symbol": "^BNOPE-SL", "index": "BNOPE", "current_price": 2.0},
+                ]
+            }
+
+        with (
+            patch("openbb_core.provider.utils.helpers.amake_request", new=_eu),
+            patch(
+                "openbb_cboe.utils.helpers.get_index_directory",
+                new=AsyncMock(return_value=index_directory),
+            ),
+        ):
+            raw = asyncio.run(CboeIndexSnapshotsFetcher.aextract_data(query, None))
+
+        results = CboeIndexSnapshotsFetcher.transform_data(query, raw)
+
+        assert [(r.symbol, r.name, r.currency) for r in results] == [
+            ("BUK100P-SL", "Cboe UK 100", "GBP"),
+            ("BNOPE-SL", None, None),
+        ]
+
+    def test_a_directory_without_currencies_still_names(self, index_directory):
+        """A directory that lacks the currency column still supplies names."""
+        query = CboeIndexSnapshotsFetcher.transform_query({"region": "eu"})
+
+        async def _eu(url, **kwargs):
+            return {"data": [{"symbol": "^BUK100P-SL", "index": "BUK100P"}]}
+
+        with (
+            patch("openbb_core.provider.utils.helpers.amake_request", new=_eu),
+            patch(
+                "openbb_cboe.utils.helpers.get_index_directory",
+                new=AsyncMock(return_value=index_directory.drop(columns="currency")),
+            ),
+        ):
+            raw = asyncio.run(CboeIndexSnapshotsFetcher.aextract_data(query, None))
+
+        assert raw == [
+            {"symbol": "BUK100P-SL", "index": "BUK100P", "name": "Cboe UK 100"}
+        ]
 
     def test_naming_survives_a_directory_failure(self):
         """A directory failure leaves the rows unnamed rather than failing."""
