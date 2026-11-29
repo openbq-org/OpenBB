@@ -255,7 +255,7 @@ OPENBB_MCP_NAME = "Research MCP"
 - `[env]` sets environment variables before the server starts, without replacing variables already set in the shell. Values support `$VAR` / `${VAR}` substitution.
 - `[mcp.spec]` serves an `openbb-cli` generated `.spec` file as a proxy to its upstream server instead of the installed extensions, the same as `--spec`. `[mcp.spec.NAME]` subtables mount several specs, each with its own headers and hooks.
 
-The `configure_mcp_server` skill covers every table and the spec proxy mode in detail.
+The `configure-mcp-server` skill covers every table and the spec proxy mode in detail.
 
 ## Settings Reference
 
@@ -341,8 +341,8 @@ These tools are always listed, next to the OpenBB tools or, with discovery, in t
 - **list_resources** / **read_resource**: List resources and read one by `uri`, including the `skill://` guides.
 
 - **install_skill**: Write a skill (`SKILL.md` plus supporting files) into the bundled or a vendor skills directory.
-  - `skill_name`: Lowercase letters, digits, underscores, and hyphens.
-  - `files`: Relative file paths inside the skill directory mapped to their content; paths that leave the directory are refused.
+  - `skill_name`: 1-64 lowercase letters, digits, and single hyphens; must equal the `name` in the `SKILL.md` frontmatter.
+  - `files`: Relative file paths inside the skill directory mapped to their content; paths that leave the directory are refused. `SKILL.md` must start with frontmatter holding `name` and `description` ([Agent Skills spec](https://agentskills.io/specification)).
   - `target`: `bundled` (default) or a loaded vendor provider name.
   - Any connected client can call it, and it writes to the server's disk, so leave the skills directories read-only for the server process, or serve behind `server_auth`, when clients are untrusted.
 
@@ -437,6 +437,7 @@ Clients will not automatically use the system prompt, instruct them to use it as
 
 The server ships with a set of bundled **skill guides** — Markdown documents that teach an agent how to perform complex multi-step tasks with the OpenBB Platform.
 Skills are exposed as MCP resources and are discoverable via `list_resources()`.
+Each skill folder must be a valid Agent Skill: a lowercase-hyphen folder name matching the `name` in its `SKILL.md` frontmatter. A skills directory holding an invalid skill is skipped at startup with an error in the log.
 
 Each skill is available at a URI of the form `skill://<name>/SKILL.md`.
 
@@ -444,11 +445,11 @@ Each skill is available at a URI of the form `skill://<name>/SKILL.md`.
 
 | Skill | URI | Description |
 |---|---|---|
-| `develop_extension` | `skill://develop_extension/SKILL.md` | Step-by-step guide for building an OpenBB Platform extension. |
-| `build_workspace_app` | `skill://build_workspace_app/SKILL.md` | Guide for building and running OpenBB Workspace applications. |
-| `configure_mcp_server` | `skill://configure_mcp_server/SKILL.md` | Reference for configuring and customising the OpenBB MCP Server. |
-| `work_with_server` | `skill://work_with_server/SKILL.md` | Practical guide for working with the OpenBB MCP Server as an agent. |
-| `use_openbb_cli` | `skill://use_openbb_cli/SKILL.md` | Guide to the `openbb` command line, `.spec` files, and spec-driven proxy mode. |
+| `develop-extension` | `skill://develop-extension/SKILL.md` | Step-by-step guide for building an OpenBB Platform extension. |
+| `build-workspace-app` | `skill://build-workspace-app/SKILL.md` | Guide for building and running OpenBB Workspace applications. |
+| `configure-mcp-server` | `skill://configure-mcp-server/SKILL.md` | Reference for configuring and customising the OpenBB MCP Server. |
+| `work-with-server` | `skill://work-with-server/SKILL.md` | Practical guide for working with the OpenBB MCP Server as an agent. |
+| `use-openbb-cli` | `skill://use-openbb-cli/SKILL.md` | Guide to the `openbb` command line, `.spec` files, and spec-driven proxy mode. |
 
 When any skills are loaded and no `system_prompt_file` is configured, the server automatically adds a brief default system prompt that nudges the agent to discover available skills.
 

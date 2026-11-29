@@ -112,7 +112,11 @@ class CboeEquityHistoricalFetcher(
         """Return the raw data from the Cboe endpoint."""
         from openbb_core.provider.utils.helpers import amake_requests
 
-        from openbb_cboe.utils.helpers import TICKER_EXCEPTIONS, get_index_directory
+        from openbb_cboe.utils.helpers import (
+            TICKER_EXCEPTIONS,
+            get_index_directory,
+            json_callback,
+        )
 
         symbols = query.symbol.split(",")
         indexes = await get_index_directory(use_cache=query.use_cache)
@@ -147,7 +151,7 @@ class CboeEquityHistoricalFetcher(
             for symbol in symbols
         ]
 
-        return await amake_requests(urls, **kwargs)
+        return await amake_requests(urls, response_callback=json_callback, **kwargs)
 
     @staticmethod
     def transform_data(

@@ -170,12 +170,15 @@ async def _chart_json(builder, symbol: str, theme: str, raw: bool, **kwargs):
 
     from fastapi import HTTPException
     from openbb_core.app.model.abstract.error import OpenBBError
+    from openbb_core.provider.utils.errors import UnauthorizedError
 
     from openbb_cboe.utils.options.data_handler import load_symbol
     from openbb_cboe.utils.options.theme import CHART_CONFIG
 
     try:
         data = await load_symbol(symbol)
+    except UnauthorizedError:
+        raise
     except OpenBBError as exc:
         _logger.exception("Loading Cboe options data for %s failed", symbol)
         raise HTTPException(

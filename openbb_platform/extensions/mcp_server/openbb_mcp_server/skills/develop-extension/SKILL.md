@@ -1,5 +1,5 @@
 ---
-name: develop_extension
+name: develop-extension
 description: This is a complete guide for creating a new OpenBB Platform extension from scratch. Follow every phase in order. When the user says "build me an application that does X", use this guide to scaffold, implement, install, and verify the extension.
 ---
 
