@@ -46,11 +46,13 @@ async def load_symbol(symbol: str, update: bool = False) -> Any:
 
     Raises
     ------
+    UnauthorizedError
+        If Cboe refused the request.
     OpenBBError
         If the symbol has no options chain published by Cboe.
     """
     from openbb_core.app.model.abstract.error import OpenBBError
-    from openbb_core.provider.utils.errors import EmptyDataError
+    from openbb_core.provider.utils.errors import EmptyDataError, UnauthorizedError
 
     symbol = symbol.upper()
 
@@ -61,6 +63,8 @@ async def load_symbol(symbol: str, update: bool = False) -> Any:
 
     try:
         data = await CboeOptionsChainsFetcher.fetch_data({"symbol": symbol}, {})
+    except UnauthorizedError:
+        raise
     except (OpenBBError, EmptyDataError) as exc:
         raise OpenBBError(f"No options available for {symbol}.") from exc
 

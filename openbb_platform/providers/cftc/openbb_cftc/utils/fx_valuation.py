@@ -260,6 +260,27 @@ def _pair_subset(
     return memo[key]
 
 
+def _on_tape(
+    fx_records: Iterable[dict],
+    trade: dict,
+    curve_date: dateType,
+    memo: dict,
+    record: dict,
+) -> bool:
+    """Whether a print is among the pair's prints of the day."""
+    key = f"fx-ids:{trade['base']}/{trade['quote']}:{curve_date.isoformat()}"
+
+    if key not in memo:
+        memo[key] = {
+            (peer.get("Dissemination Identifier") or "").strip()
+            for peer in _pair_subset(fx_records, trade, curve_date, memo)
+        }
+
+    identifier = (record.get("Dissemination Identifier") or "").strip()
+
+    return not identifier or identifier in memo[key]
+
+
 def _pair_curve(
     fx_records: Iterable[dict], trade: dict, curve_date: dateType, memo: dict
 ) -> "PairCurve":
@@ -307,7 +328,7 @@ def fx_market(
     memo: dict | None = None,
     record: dict | None = None,
 ) -> dict | None:
-    """Return the market a trade is valued against, built from the pair's other prints."""
+    """Return the pair's market for a trade, without the trade's own print when its record is given."""
     from openbb_cftc.utils.fx_vol import (
         MARKET_MIN_NOTIONAL,
         _pool_rate,
@@ -316,6 +337,10 @@ def fx_market(
     )
 
     memo = {} if memo is None else memo
+
+    if record is not None and not _on_tape(fx_records, trade, curve_date, memo, record):
+        record = None
+
     curve = _pair_curve(fx_records, trade, curve_date, memo)
     view: PairCurve | LeftOut = curve
     exclusive = False
@@ -380,7 +405,7 @@ def option_vol(
     memo: dict | None = None,
     record: dict | None = None,
 ) -> float | None:
-    """Implied volatility for a trade, read from its cell of the surface its peers form."""
+    """Return a trade's implied vol from the pair's options, without its own when its record is given."""
     from openbb_cftc.utils.constants import MAJOR_FX_PAIRS
     from openbb_cftc.utils.fx_vol import (
         OptionSurface,
@@ -394,6 +419,10 @@ def option_vol(
         return None
 
     memo = {} if memo is None else memo
+
+    if record is not None and not _on_tape(fx_records, trade, curve_date, memo, record):
+        record = None
+
     key = f"fx-options:{market['key']}:{family}" if market.get("key") else None
     # Pairs off the surface's pip table sit on its moneyness grid, as its NDF pairs do.
     spec = MAJOR_FX_PAIRS.get(trade.get("pair") or "", {})

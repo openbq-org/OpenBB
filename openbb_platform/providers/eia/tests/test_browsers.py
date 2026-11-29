@@ -32,7 +32,7 @@ MAPS_HTML = """
 """
 
 PROXY_PREFIX = "/api/v1/eia_proxy"
-INTERNATIONAL = browsers.EIA_DATA_BROWSERS["international"]["path"]
+STATES = browsers.EIA_DATA_BROWSERS["states"]["path"]
 IMPORTS = browsers.EIA_DATA_BROWSERS["petroleum_imports"]["path"]
 ELECTRICITY = browsers.EIA_DATA_BROWSERS["electricity"]["path"]
 
@@ -68,7 +68,6 @@ def isolate_state(monkeypatch, tmp_path):
         browsers._VIEW_DATA,
         browsers._CURRENT_VIEW,
         browsers._WIDGET_STATE,
-        browsers._INTL_LABELS,
         browsers._IMPORTS_LABELS,
     )
     for store in stores:
@@ -193,14 +192,14 @@ class TestSplitWidgetParams:
 
     def test_splits_markers_and_keeps_the_rest(self):
         query = (
-            f"obb_theme=dark&obb_browser={INTERNATIONAL}&obb_user=abc123"
-            "&obb_view=international%2Fdata&obb_seq=1700&frequency=A&pid=44"
+            f"obb_theme=dark&obb_browser={STATES}&obb_user=abc123"
+            "&obb_view=states%2Fdata&obb_seq=1700&frequency=A&pid=44"
         )
         rest, dark, browser, view, seq, user = browsers._split_widget_params(query)
         assert rest == "frequency=A&pid=44"
         assert dark is True
-        assert browser == INTERNATIONAL
-        assert view == "international/data"
+        assert browser == STATES
+        assert view == "states/data"
         assert seq == 1700.0
         assert user == "abc123"
 
@@ -223,7 +222,6 @@ class TestDeriveBrowser:
     """Angular SPAs issue untagged requests, so the path must identify the app."""
 
     def test_maps_app_root_to_browser(self):
-        assert browsers._derive_browser("international/api/data/data") == INTERNATIONAL
         assert (
             browsers._derive_browser("states/api/x")
             == (browsers.EIA_DATA_BROWSERS["states"]["path"])
@@ -242,8 +240,6 @@ class TestIsDataResponse:
     @pytest.mark.parametrize(
         "target",
         [
-            "https://www.eia.gov/international/api/data/data?x=1",
-            "https://www.eia.gov/international/api/ranking/latestWorldTop",
             "https://www.eia.gov/coal/data/browser/data/index.php?x=1",
         ],
     )
@@ -253,8 +249,6 @@ class TestIsDataResponse:
     @pytest.mark.parametrize(
         "target",
         [
-            "https://www.eia.gov/international/api/articles/getLatestArticles",
-            "https://www.eia.gov/international/api/countries/data",
             "https://www.eia.gov/states/api/Projects/States/Json/geo.json",
             "https://www.eia.gov/global/x.json",
             "https://www.eia.gov/coal/data/browser/?method=getConfig",
@@ -1244,9 +1238,7 @@ class TestRewriteHtml:
         assert browsers._ARTICLE_CSS in out
 
     def test_browser_pages_do_not_get_the_article_chrome(self):
-        out = browsers.rewrite_html(
-            "<head></head>", PROXY_PREFIX, browser=INTERNATIONAL
-        )
+        out = browsers.rewrite_html("<head></head>", PROXY_PREFIX, browser=STATES)
         assert browsers._ARTICLE_CSS not in out
 
     def test_dark_root_background_inverts_to_dark(self):
@@ -1268,25 +1260,19 @@ class TestRewriteHtml:
         assert browsers._ASSET_FIX_JS in out
 
     def test_the_table_bridge_is_bound_to_its_browser(self):
-        out = browsers.rewrite_html(
-            "<head></head>", PROXY_PREFIX, browser=INTERNATIONAL
-        )
-        assert f"browser='{INTERNATIONAL}'" in out
+        out = browsers.rewrite_html("<head></head>", PROXY_PREFIX, browser=STATES)
+        assert f"browser='{STATES}'" in out
         assert "eia:table" in out
 
     def test_the_tagger_binds_each_request_to_its_view(self):
-        out = browsers.rewrite_html(
-            "<head></head>", PROXY_PREFIX, browser=INTERNATIONAL
-        )
+        out = browsers.rewrite_html("<head></head>", PROXY_PREFIX, browser=STATES)
         assert "XMLHttpRequest.prototype.open" in out
         assert "obb_view" in out
         assert "obb_token" not in out
 
     def test_the_tagger_leaves_the_widgets_own_endpoints_alone(self):
         """A tagged POST to ``/eia_table`` would be proxied to eia.gov."""
-        out = browsers.rewrite_html(
-            "<head></head>", PROXY_PREFIX, browser=INTERNATIONAL
-        )
+        out = browsers.rewrite_html("<head></head>", PROXY_PREFIX, browser=STATES)
         assert "var mine=[parts[0]+'/eia_table',parts[0]+'/eia_view'];" in out
         assert (
             "for(var m=0;m<mine.length;m++)if(u.pathname===mine[m])return raw;" in out
@@ -1314,7 +1300,6 @@ class TestRewriteHtml:
             ("coal/data/browser/", "_MAP_LAYOUT_CSS"),
             ("naturalgas/ngqs/", "_NGQS_GRID_CSS"),
             ("states/", "_STATES_CSS"),
-            ("international/overview/world", "_INTERNATIONAL_CSS"),
         ],
     )
     def test_per_browser_css_only_reaches_its_own_browser(self, browser, css):
@@ -1622,14 +1607,14 @@ class TestEiaProxy:
     @pytest.mark.asyncio
     async def test_deep_linked_spa_route_still_gets_the_bridge(self, monkeypatch):
         """A deep-linked sub-route is not the root path, but still needs the bridge."""
-        target = "https://www.eia.gov/international/overview/USA"
+        target = "https://www.eia.gov/states/TX/overview"
         FakeUpstream({target: (b"<head></head>", "text/html")}).install(monkeypatch)
         response = await browsers.eia_proxy(
-            "international/overview/USA",
-            make_info("/api/v1/eia_proxy/international/overview/USA"),
+            "states/TX/overview",
+            make_info("/api/v1/eia_proxy/states/TX/overview"),
         )
         page = response.body.decode()
-        assert f"browser='{INTERNATIONAL}'" in page
+        assert f"browser='{STATES}'" in page
         assert "/eia_table" in page
 
     @pytest.mark.asyncio
@@ -1706,14 +1691,14 @@ class TestRenderBrowser:
     @pytest.mark.asyncio
     async def test_raw_serves_the_table_the_page_published(self, monkeypatch):
         rows = [{"category": "Production", "2023": 1.5}]
-        browsers.set_table_rows(INTERNATIONAL, rows, 2000)
+        browsers.set_table_rows(STATES, rows, 2000)
 
         def unused(_target):
             raise AssertionError("raw must not reach upstream")
 
         monkeypatch.setattr(browsers, "_fetch_sync", unused)
-        info = make_info("/api/v1/international_browser")
-        response = await browsers.render_browser("international", "dark", True, info)
+        info = make_info("/api/v1/states_browser")
+        response = await browsers.render_browser("states", "dark", True, info)
         assert json.loads(response.body) == rows
 
     @pytest.mark.asyncio
@@ -1950,63 +1935,63 @@ class TestRouterRegistration:
 class TestViewTracking:
     """``raw`` must answer for the view on screen, including after click-throughs."""
 
-    OVERVIEW = "international/overview/world"
-    COUNTRY = "international/data/country/USA/infographic/total-production"
+    OVERVIEW = "states/overview"
+    COUNTRY = "states/TX/overview"
 
     def test_raw_follows_the_current_view(self):
-        browsers.set_current_view(INTERNATIONAL, self.OVERVIEW)
+        browsers.set_current_view(STATES, self.OVERVIEW)
         browsers.set_data_target(
-            INTERNATIONAL, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
+            STATES, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
         )
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == "OVERVIEW"
+        assert browsers.get_data_target(STATES)["url"] == "OVERVIEW"
 
-        browsers.set_current_view(INTERNATIONAL, self.COUNTRY)
+        browsers.set_current_view(STATES, self.COUNTRY)
         browsers.set_data_target(
-            INTERNATIONAL, self.COUNTRY, {"url": "COUNTRY", "method": "GET"}
+            STATES, self.COUNTRY, {"url": "COUNTRY", "method": "GET"}
         )
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == "COUNTRY"
+        assert browsers.get_data_target(STATES)["url"] == "COUNTRY"
 
     def test_returning_to_a_cached_view_resolves_that_view(self):
         for view, url in ((self.OVERVIEW, "OVERVIEW"), (self.COUNTRY, "COUNTRY")):
-            browsers.set_current_view(INTERNATIONAL, view)
-            browsers.set_data_target(INTERNATIONAL, view, {"url": url, "method": "GET"})
-        browsers.set_current_view(INTERNATIONAL, self.OVERVIEW)
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == "OVERVIEW"
+            browsers.set_current_view(STATES, view)
+            browsers.set_data_target(STATES, view, {"url": url, "method": "GET"})
+        browsers.set_current_view(STATES, self.OVERVIEW)
+        assert browsers.get_data_target(STATES)["url"] == "OVERVIEW"
 
     def test_unseen_view_falls_back_to_the_last_request(self):
         browsers.set_data_target(
-            INTERNATIONAL, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
+            STATES, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
         )
-        browsers.set_current_view(INTERNATIONAL, "international/rankings/world")
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == "OVERVIEW"
+        browsers.set_current_view(STATES, "states/rankings")
+        assert browsers.get_data_target(STATES)["url"] == "OVERVIEW"
 
     def test_tokenless_spa_requests_resolve_for_a_known_user(self):
-        browsers.set_current_view(INTERNATIONAL, self.OVERVIEW)
+        browsers.set_current_view(STATES, self.OVERVIEW)
         browsers.set_data_target(
-            INTERNATIONAL, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
+            STATES, self.OVERVIEW, {"url": "OVERVIEW", "method": "GET"}
         )
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == "OVERVIEW"
+        assert browsers.get_data_target(STATES)["url"] == "OVERVIEW"
 
     def test_nothing_recorded_yields_no_target(self):
-        assert browsers.get_data_target(INTERNATIONAL) is None
+        assert browsers.get_data_target(STATES) is None
 
     def test_user_falls_back_to_anon_view_data(self):
-        browsers.set_current_view(INTERNATIONAL, self.OVERVIEW, 1000, "alice")
+        browsers.set_current_view(STATES, self.OVERVIEW, 1000, "alice")
         browsers.set_data_target(
-            INTERNATIONAL, self.OVERVIEW, {"url": "ANON", "method": "GET"}, 1000, ""
+            STATES, self.OVERVIEW, {"url": "ANON", "method": "GET"}, 1000, ""
         )
-        assert browsers.get_data_target(INTERNATIONAL, "alice")["url"] == "ANON"
+        assert browsers.get_data_target(STATES, "alice")["url"] == "ANON"
 
     def test_user_falls_back_to_anon_last_data(self):
-        browsers.set_current_view(INTERNATIONAL, "international/unseen", 1000, "alice")
+        browsers.set_current_view(STATES, "states/unseen", 1000, "alice")
         browsers.set_data_target(
-            INTERNATIONAL,
+            STATES,
             self.OVERVIEW,
             {"url": "LAST_ANON", "method": "GET"},
             1000,
             "",
         )
-        assert browsers.get_data_target(INTERNATIONAL, "alice")["url"] == "LAST_ANON"
+        assert browsers.get_data_target(STATES, "alice")["url"] == "LAST_ANON"
 
 
 class TestEiaViewBeacon:
@@ -2016,12 +2001,12 @@ class TestEiaViewBeacon:
     async def test_beacon_records_the_view(self):
         info = make_info(
             "/api/v1/eia_view",
-            query=f"obb_browser={INTERNATIONAL}&obb_view=international%2Fdata",
+            query=f"obb_browser={STATES}&obb_view=states%2Fdata",
             method="POST",
         )
         response = await browsers.eia_view(info)
         assert response.status_code == 204
-        assert browsers.get_current_view(INTERNATIONAL) == "international/data"
+        assert browsers.get_current_view(STATES) == "states/data"
 
     @pytest.mark.asyncio
     async def test_beacon_without_a_known_browser_records_nothing(self):
@@ -2036,28 +2021,28 @@ class TestWidgetStateBeacon:
     async def test_state_beacon_records_view_and_widget_state(self):
         info = make_info(
             "/api/v1/eia_state",
-            query=f"obb_browser={INTERNATIONAL}&obb_view=international%2Fdata&obb_seq=7&obb_user=u1",
+            query=f"obb_browser={STATES}&obb_view=states%2Fdata&obb_seq=7&obb_user=u1",
             method="POST",
             body=b'{"selected":"oil"}',
             user="u1",
         )
         response = await browsers.eia_state(info)
         assert response.status_code == 204
-        assert browsers.get_current_view(INTERNATIONAL, "u1") == "international/data"
-        assert browsers.get_widget_state(INTERNATIONAL, "u1") == {"selected": "oil"}
+        assert browsers.get_current_view(STATES, "u1") == "states/data"
+        assert browsers.get_widget_state(STATES, "u1") == {"selected": "oil"}
 
     @pytest.mark.asyncio
     async def test_state_beacon_invalid_json_defaults_to_empty_dict(self):
         info = make_info(
             "/api/v1/eia_state",
-            query=f"obb_browser={INTERNATIONAL}&obb_view=international%2Fdata&obb_seq=8&obb_user=u2",
+            query=f"obb_browser={STATES}&obb_view=states%2Fdata&obb_seq=8&obb_user=u2",
             method="POST",
             body=b"{",
             user="u2",
         )
         response = await browsers.eia_state(info)
         assert response.status_code == 204
-        assert browsers.get_widget_state(INTERNATIONAL, "u2") == {}
+        assert browsers.get_widget_state(STATES, "u2") == {}
 
     @pytest.mark.asyncio
     async def test_state_beacon_unknown_browser_is_ignored(self):
@@ -2073,26 +2058,26 @@ class TestWidgetStateBeacon:
         assert not browsers._WIDGET_STATE
 
     def test_widget_state_uses_freshest_any_user_when_user_unknown(self):
-        browsers.set_widget_state(INTERNATIONAL, {"value": "older"}, 1, "alice")
-        browsers.set_widget_state(INTERNATIONAL, {"value": "newer"}, 2, "bob")
-        assert browsers.get_widget_state(INTERNATIONAL, "carol") == {"value": "newer"}
+        browsers.set_widget_state(STATES, {"value": "older"}, 1, "alice")
+        browsers.set_widget_state(STATES, {"value": "newer"}, 2, "bob")
+        assert browsers.get_widget_state(STATES, "carol") == {"value": "newer"}
 
     def test_widget_state_user_falls_back_to_anon_bucket(self):
-        browsers.set_widget_state(INTERNATIONAL, {"value": "anon"}, 1, "")
-        assert browsers.get_widget_state(INTERNATIONAL, "alice") == {"value": "anon"}
+        browsers.set_widget_state(STATES, {"value": "anon"}, 1, "")
+        assert browsers.get_widget_state(STATES, "alice") == {"value": "anon"}
 
 
 class TestMcpStateEndpoint:
     @pytest.mark.asyncio
     async def test_mcp_state_known_browser_uses_raw_table(self, monkeypatch):
         async def fake_raw(browser, spec, user):
-            assert browser == "international"
-            assert spec == browsers.EIA_DATA_BROWSERS["international"]
+            assert browser == "states"
+            assert spec == browsers.EIA_DATA_BROWSERS["states"]
             assert user == "u1"
             return [{"x": 1}]
 
         monkeypatch.setattr(browsers, "raw_table", fake_raw)
-        response = await browsers.eia_mcp_state("international", "u1")
+        response = await browsers.eia_mcp_state("states", "u1")
         assert response.status_code == 200
         assert json.loads(response.body) == [{"x": 1}]
         assert response.headers["cache-control"] == "no-store"
@@ -2176,32 +2161,6 @@ class TestRawTable:
         assert await browsers.raw_table("electricity", spec) == []
 
 
-INTL_FEEDS = {
-    "countries": [{"iso": "USA", "name": "United States"}],
-    "political_groups": [{"iso": "OPEC", "name": "OPEC"}],
-    "units": [{"code": "QBTU", "short_name": "quad Btu"}],
-    "products": [
-        {"id": 44, "name": "primary energy", "parent": None},
-        {"id": 80, "name": "fuel ethanol", "parent": 79},
-    ],
-    "activities": [{"id": 1, "name": "production"}],
-}
-
-
-def intl_upstream() -> FakeUpstream:
-    """Serve every International label feed the pivot needs."""
-    origin = browsers._EIA_ORIGIN
-    return FakeUpstream(
-        {
-            f"{origin}/international/api/{feed}/data": (
-                json.dumps({"data": records}).encode(),
-                "application/json",
-            )
-            for feed, records in INTL_FEEDS.items()
-        }
-    )
-
-
 class TestTotalEnergyState:
     """The MER raw reflects the full tracked state: table, frequency and range."""
 
@@ -2258,62 +2217,6 @@ class TestTotalEnergyState:
         payload = {"ROWS": ["junk", {"DATA": {"201812": "1"}}]}
         browsers._filter_mer_payload(payload, "M", "", "")
         assert payload["ROWS"][1]["DATA"] == {"201812": "1"}
-
-
-class TestInternationalLabelMaps:
-    """Names for country, unit, product and activity are fetched once and cached."""
-
-    @pytest.mark.asyncio
-    async def test_labels_fetched_once_then_cached(self, monkeypatch):
-        upstream = intl_upstream()
-        upstream.install(monkeypatch)
-        labels = await browsers._intl_label_maps()
-        assert labels["region"] == {"USA": "United States", "OPEC": "OPEC"}
-        assert labels["unit"] == {"QBTU": "quad Btu"}
-        assert labels["product"] == {"44": "primary energy", "80": "fuel ethanol"}
-        assert labels["activity"] == {"1": "production"}
-        assert labels["parent"] == {"44": None, "80": 79}
-
-        await browsers._intl_label_maps()
-        assert len(upstream.calls) == len(INTL_FEEDS)
-
-    @pytest.mark.asyncio
-    async def test_unreachable_labels_degrade_to_codes(self, monkeypatch):
-        async def fake_fetch(_target):
-            raise OSError("offline")
-
-        monkeypatch.setattr(browsers, "_fetch_upstream", fake_fetch)
-        assert await browsers._intl_label_maps() == {}
-
-    @pytest.mark.asyncio
-    async def test_overview_payload_uses_the_infographic_pivot(self, monkeypatch):
-        intl_upstream().install(monkeypatch)
-        rows = await browsers._intl_rows(
-            {
-                "data": [
-                    {
-                        "series_id": "INTL.44-1-USA-QBTU.A",
-                        "iso": "USA",
-                        "unit": "QBTU",
-                        "frequency": "A",
-                        "data": [{"date": 1672531200000, "value": 96.34}],
-                    }
-                ]
-            }
-        )
-        assert rows == [
-            {
-                "category": "Production",
-                "country": "United States",
-                "units": "quad Btu",
-                "source_key": "INTL.44-1-USA-QBTU.A",
-                "2023 ": 96.34,
-            }
-        ]
-
-    @pytest.mark.asyncio
-    async def test_unrecognised_payload_is_not_labelled(self):
-        assert await browsers._intl_rows({"data": [1, 2]}) is None
 
 
 IMPORTS_CONFIG = {
@@ -2399,57 +2302,6 @@ class TestBrowserSpecificLabelling:
         )
 
     @pytest.mark.asyncio
-    async def test_international_overview_ranking_is_labelled(self, monkeypatch):
-        browsers._INTL_LABELS.clear()
-        feeds = {
-            "countries": [{"iso": "CHN", "name": "China"}],
-            "political_groups": [],
-            "units": [{"code": "QBTU", "short_name": "quad Btu"}],
-            "products": [{"id": 44, "name": "primary energy", "parent": None}],
-            "activities": [{"id": 1, "name": "production"}],
-        }
-        FakeUpstream(
-            {
-                f"{browsers._EIA_ORIGIN}/international/api/{feed}/data": (
-                    json.dumps({"data": rows}).encode(),
-                    "application/json",
-                )
-                for feed, rows in feeds.items()
-            }
-        ).install(monkeypatch)
-        rows = await browsers._labelled_rows(
-            "international",
-            {
-                "data": [
-                    {
-                        "productid": 44,
-                        "activityid": 1,
-                        "frequency": "A",
-                        "ranking": 1,
-                        "iso": "CHN",
-                        "date": "2024-01-01",
-                        "value": 130.757,
-                        "unitcode": "QBTU",
-                        "ug_bmi": 0,
-                    },
-                    "not a record",
-                ]
-            },
-        )
-        assert rows == [
-            {
-                "category": "Primary energy production",
-                "country": "China",
-                "rank": 1.0,
-                "value": 130.757,
-                "units": "quad Btu",
-                "period": "2024",
-                "source_key": "CHN",
-            }
-        ]
-        browsers._INTL_LABELS.clear()
-
-    @pytest.mark.asyncio
     async def test_ngqs_payload_uses_its_grid_headers(self):
         rows = await browsers._labelled_rows(
             "natural_gas_query",
@@ -2480,7 +2332,7 @@ class TestBrowserSpecificLabelling:
 
     @pytest.mark.asyncio
     async def test_non_dict_payload_is_not_labelled(self):
-        assert await browsers._labelled_rows("international", []) is None
+        assert await browsers._labelled_rows("states", []) is None
 
 
 class TestPlantAndMineLists:
@@ -2547,106 +2399,6 @@ class TestPlantAndMineLists:
         assert browsers.is_data_response(target, "application/json") is True
 
 
-class TestPagedPayload:
-    """A view whose data arrives in pages must be replayed to its end."""
-
-    def _payload(self, keys, total):
-        return {
-            "data": {key: {"2023": [1.0, 1.0]} for key in keys},
-            "totalCount": total,
-            "recordCount": len(keys),
-        }
-
-    @pytest.mark.asyncio
-    async def test_every_page_is_followed(self, monkeypatch):
-        base = (
-            "https://www.eia.gov/international/api/series_data/data"
-            "?frequency=A&limit=2&offset=0"
-        )
-        page2 = (
-            "https://www.eia.gov/international/api/series_data/data"
-            "?frequency=A&limit=2&offset=2"
-        )
-        FakeUpstream(
-            {
-                page2: (
-                    json.dumps(self._payload(["c", "d"], 4)).encode(),
-                    "application/json",
-                )
-            }
-        ).install(monkeypatch)
-        merged = await browsers._all_pages({"url": base}, self._payload(["a", "b"], 4))
-        assert sorted(merged["data"]) == ["a", "b", "c", "d"]
-        assert merged["recordCount"] == 4
-
-    @pytest.mark.asyncio
-    async def test_a_complete_payload_is_left_alone(self, monkeypatch):
-        def unused(_target):
-            raise AssertionError("a complete payload must not be re-fetched")
-
-        monkeypatch.setattr(browsers, "_fetch_sync", unused)
-        payload = self._payload(["a", "b"], 2)
-        assert (
-            await browsers._all_pages({"url": "https://x/y?limit=2"}, payload)
-            is payload
-        )
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "url",
-        [
-            "https://www.eia.gov/x?limit=0",
-            "https://www.eia.gov/x?limit=nope",
-            "https://www.eia.gov/x",
-        ],
-    )
-    async def test_a_payload_with_no_usable_page_size_is_left_alone(self, url):
-        payload = self._payload(["a"], 9)
-        assert await browsers._all_pages({"url": url}, payload) is payload
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            {"data": [1, 2]},
-            {"data": {"a": {}}, "totalCount": "many"},
-            "not a payload",
-        ],
-    )
-    async def test_an_unpaged_shape_is_left_alone(self, payload):
-        assert (
-            await browsers._all_pages({"url": "https://x?limit=2"}, payload) is payload
-        )
-
-    @pytest.mark.asyncio
-    async def test_a_broken_page_stops_the_walk(self, monkeypatch):
-        base = "https://www.eia.gov/x?limit=2&offset=0"
-        FakeUpstream(
-            {
-                "https://www.eia.gov/x?limit=2&offset=2": (
-                    b"not json",
-                    "application/json",
-                )
-            }
-        ).install(monkeypatch)
-        merged = await browsers._all_pages({"url": base}, self._payload(["a", "b"], 6))
-        assert sorted(merged["data"]) == ["a", "b"]
-
-    @pytest.mark.asyncio
-    async def test_an_empty_page_stops_the_walk(self, monkeypatch):
-        base = "https://www.eia.gov/x?limit=2&offset=0"
-        FakeUpstream(
-            {
-                "https://www.eia.gov/x?limit=2&offset=2": (
-                    json.dumps({"data": {}}).encode(),
-                    "application/json",
-                )
-            }
-        ).install(monkeypatch)
-        merged = await browsers._all_pages({"url": base}, self._payload(["a", "b"], 6))
-        assert sorted(merged["data"]) == ["a", "b"]
-
-
 class TestRecordedViewOrdering:
     """A late report must never drag the current view backwards."""
 
@@ -2660,89 +2412,25 @@ class TestRecordedViewOrdering:
     async def test_a_data_response_records_the_view_that_asked_for_it(
         self, monkeypatch
     ):
-        target = "https://www.eia.gov/international/api/data/data?x=1"
+        target = "https://www.eia.gov/states/api/data?x=1"
         FakeUpstream({target: (b'{"response":{}}', "application/json")}).install(
             monkeypatch
         )
         await browsers.eia_proxy(
-            "international/api/data/data",
+            "states/api/data",
             make_info(
-                "/api/v1/eia_proxy/international/api/data/data",
-                query=f"x=1&obb_browser={INTERNATIONAL}"
-                "&obb_view=international%2Fdata&obb_seq=5",
+                "/api/v1/eia_proxy/states/api/data",
+                query=f"x=1&obb_browser={STATES}&obb_view=states%2Fdata&obb_seq=5",
             ),
         )
-        assert browsers.get_current_view(INTERNATIONAL) == "international/data"
-        assert browsers.get_data_target(INTERNATIONAL)["url"] == target
-
-
-class TestInternationalRawEndToEnd:
-    """International's grid API is unreachable, so raw is served from its payload."""
-
-    LABEL_FEEDS = {
-        "countries": [{"iso": "USA", "name": "United States"}],
-        "political_groups": [],
-        "units": [{"code": "QBTU", "short_name": "quad Btu"}],
-        "products": [{"id": 44, "name": "primary energy", "parent": None}],
-        "activities": [{"id": 1, "name": "production"}],
-    }
-
-    def _upstream(self, target, payload):
-        responses = {
-            f"{browsers._EIA_ORIGIN}/international/api/{feed}/data": (
-                json.dumps({"data": rows}).encode(),
-                "application/json",
-            )
-            for feed, rows in self.LABEL_FEEDS.items()
-        }
-        responses[target] = (json.dumps(payload).encode(), "application/json")
-        return FakeUpstream(responses)
-
-    @pytest.mark.asyncio
-    async def test_raw_serves_the_view_the_page_is_showing(self, monkeypatch):
-        spec = browsers.EIA_DATA_BROWSERS["international"]
-        target = f"{browsers._EIA_ORIGIN}/international/api/series_data/data"
-        payload = {"data": {"INTL.44-1-USA-QBTU.A": {"2023": [96.0, 96.34]}}}
-        self._upstream(target, payload).install(monkeypatch)
-
-        browsers.set_current_view(spec["path"], "international/data/world")
-        browsers.set_data_target(
-            spec["path"], "international/data/world", {"url": target, "method": "GET"}
-        )
-        rows = await browsers.raw_table("international", spec)
-        assert rows == [
-            {
-                "category": "Production",
-                "country": "United States",
-                "units": "quad Btu",
-                "source_key": "INTL.44-1-USA-QBTU.A",
-                "2023 ": 96.34,
-            }
-        ]
-
-    @pytest.mark.asyncio
-    async def test_the_widget_endpoint_serves_those_rows(self, monkeypatch):
-        spec = browsers.EIA_DATA_BROWSERS["international"]
-        target = f"{browsers._EIA_ORIGIN}/international/api/series_data/data"
-        payload = {"data": {"INTL.44-1-USA-QBTU.A": {"2023": [96.0, 96.34]}}}
-        self._upstream(target, payload).install(monkeypatch)
-        browsers.set_current_view(spec["path"], "international/data/world")
-        browsers.set_data_target(
-            spec["path"], "international/data/world", {"url": target, "method": "GET"}
-        )
-
-        routes = {r.path: r for r in browsers.router._api_router.routes}
-        endpoint = routes["/international_browser"].endpoint
-        response = await endpoint(
-            theme="dark", raw=True, info=make_info("/api/v1/international_browser")
-        )
-        assert json.loads(response.body)[0]["country"] == "United States"
+        assert browsers.get_current_view(STATES) == "states/data"
+        assert browsers.get_data_target(STATES)["url"] == target
 
 
 class TestBrowserEndpointNoRequest:
     @pytest.mark.asyncio
     async def test_raw_endpoint_without_request_info_unwraps_json(self, monkeypatch):
-        endpoint = browsers._browser_endpoint("international")
+        endpoint = browsers._browser_endpoint("states")
 
         async def fake_render(_browser, _theme, _raw, _info):
             return browsers.JSONResponse(
@@ -2753,13 +2441,24 @@ class TestBrowserEndpointNoRequest:
         out = await endpoint(theme="dark", raw=True)
         assert out == [{"row": 1}]
 
+    @pytest.mark.asyncio
+    async def test_the_widget_route_serves_the_published_table(self):
+        rows = [{"category": "Production", "2023": 1.5}]
+        browsers.set_table_rows(STATES, rows, 2000)
+        routes = {r.path: r for r in browsers.router._api_router.routes}
+        endpoint = routes["/states_browser"].endpoint
+        response = await endpoint(
+            theme="dark", raw=True, info=make_info("/api/v1/states_browser")
+        )
+        assert json.loads(response.body) == rows
+
 
 class TestMapContrast:
     """The map series is unreadable at eia.gov's own colours on a white page."""
 
     def _page(self, dark):
         return browsers.rewrite_html(
-            "<head></head>", PROXY_PREFIX, dark=dark, browser=INTERNATIONAL
+            "<head></head>", PROXY_PREFIX, dark=dark, browser=STATES
         )
 
     @pytest.mark.parametrize("dark", [False, True])

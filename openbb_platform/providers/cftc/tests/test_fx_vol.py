@@ -143,6 +143,17 @@ def test_market_spot_reads_spot_dated_forwards_for_a_pair_without_a_curve():
     assert fx_vol.market_spot(curve, [], "EUR", "CAD", AS_OF) == (None, None)
 
 
+def test_market_spot_reads_the_near_prints_when_the_curve_spot_is_not_positive():
+    class _Curve:
+        def curve(self):
+            return 0.0, lambda years: 1.0, 2
+
+        def near_rates(self):
+            return [5.0]
+
+    assert fx_vol.market_spot(_Curve(), [], "EUR", "CAD", AS_OF) == (5.0, None)
+
+
 def test_build_market_needs_a_spot_and_a_curve_for_each_leg(monkeypatch):
     records = [_forward("EUR", "USD", 1_000_000, 1_100_000, "2026-07-16")]
     curve = fx_vol.pair_curve(records, "EURGBP", AS_OF)

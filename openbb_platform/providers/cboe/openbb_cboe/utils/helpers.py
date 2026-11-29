@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import pickle
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ CACHE_TTL = {
     "*/symbol-info/*": 600,
     "*/GlobalIndices.csv": 900,
     "*/daily_prices/*": 3600 * 6,
+    "*/index_history/*": 3600 * 6,
     "*/symboldir/*": 3600 * 24,
     "*/definitions/*": 3600 * 24,
     "*/symbol_book/*": 3600 * 24,
@@ -42,6 +44,10 @@ CACHE_TTL = {
 AU_INDEX_FILES = "https://cdn.cboe.com/data/au/equities/sgx_index_200"
 
 INDEX_HISTORY_FILES = "https://cdn.cboe.com/api/global/us_indices/daily_prices"
+
+EU_INDEX_HISTORY_FILES = (
+    "https://cdn.cboe.com/api/global/european_indices/index_history"
+)
 
 INDEX_FACTSHEETS = "https://cdn.cboe.com/resources/indices/factsheet"
 
@@ -100,6 +106,55 @@ def ny_today() -> dateType:
     return ny_now().date()
 
 
+def raise_if_blocked(response) -> None:
+    """Raise when Cboe answers with its block page instead of the data.
+
+    A blocked request gets an HTML page with status 403. A file that does not
+    exist also gets a 403 from the storage behind ``cdn.cboe.com``, but as XML,
+    and is left to the caller to treat as missing data.
+
+    Parameters
+    ----------
+    response
+        The aiohttp client response.
+
+    Raises
+    ------
+    UnauthorizedError
+        If Cboe refused the request.
+    """
+    from openbb_core.provider.utils.errors import UnauthorizedError
+
+    if response.status == 403 and "text/html" in response.headers.get(
+        "Content-Type", ""
+    ):
+        raise UnauthorizedError(
+            f"Cboe refused the request (HTTP 403): {response.url}."
+            + " Cboe blocks the IP addresses of automated downloads of its"
+            + " delayed quote data."
+        )
+
+
+async def json_callback(response, _) -> Any:
+    """Return the JSON of a response, raising if Cboe refused the request.
+
+    Parameters
+    ----------
+    response
+        The aiohttp client response.
+    _
+        Unused positional slot required by the callback signature.
+
+    Returns
+    -------
+    Any
+        The parsed JSON.
+    """
+    raise_if_blocked(response)
+
+    return await response.json()
+
+
 async def response_callback(response, _) -> Any:
     """Deserialize an HTTP client response according to its content type.
 
@@ -115,6 +170,7 @@ async def response_callback(response, _) -> Any:
     Any
         Parsed JSON, decoded text, or raw bytes.
     """
+    raise_if_blocked(response)
     content_type = response.headers.get("Content-Type", "")
 
     if "application/json" in content_type:
@@ -285,11 +341,38 @@ class _CacheConnection(sqlite3.Connection):
         self.execute("PRAGMA synchronous = NORMAL")
 
 
+class _CacheSerializer:
+    """Pickle, reading an entry it cannot rebuild as a missing one.
+
+    The file is shared by every Python that runs the provider. A response one
+    version stored can fail to load in another: Python 3.14 keeps a cookie's
+    ``Partitioned`` attribute, and earlier versions raise ``CookieError`` on it.
+    Such an entry is a cache miss, fetched again and overwritten, and the sweep
+    deletes it.
+    """
+
+    dumps = staticmethod(pickle.dumps)
+
+    @staticmethod
+    def loads(item: bytes) -> Any:
+        """Rebuild a stored item, or return None if this Python cannot."""
+        try:
+            return pickle.loads(item)  # noqa: S301
+        except Exception:  # noqa: BLE001
+            return None
+
+
 def _new_backend() -> Any:
     """Build the SQLite stores of the response cache."""
     from aiohttp_client_cache import SQLiteBackend
 
-    return SQLiteBackend(cache_path(), autoclose=False, factory=_CacheConnection)
+    return SQLiteBackend(
+        cache_path(),
+        autoclose=False,
+        factory=_CacheConnection,
+        serializer=_CacheSerializer(),
+        filter_fn=lambda response: response is not None,
+    )
 
 
 async def _sweep_file() -> None:
@@ -655,7 +738,8 @@ async def list_futures(**kwargs) -> list[dict]:
     return data
 
 
-SETTLEMENT_URL = "https://www.cboe.com/us/futures/market_statistics/settlement/csv"
+SETTLEMENT_STATISTICS = "https://www-api.cboe.com/us/futures/market_statistics"
+SETTLEMENT_URL = f"{SETTLEMENT_STATISTICS}/settlement/csv"
 SETTLEMENT_LOOKBACK = 10
 
 
@@ -688,6 +772,38 @@ async def _get_settlement_csv(url: str, **kwargs) -> DataFrame:
         data["price"] = to_numeric(data["price"], errors="coerce")
 
     return data.rename(columns={"expiration_date": "expiration"})
+
+
+async def _latest_session(latest: DataFrame, dated_url: str, **kwargs) -> str | None:
+    """Find the session the undated settlement CSV was published for.
+
+    The undated CSV carries no date. It is the one for the session whose dated
+    CSV matches it, the most recent first.
+
+    Parameters
+    ----------
+    latest : DataFrame
+        The undated settlement prices.
+    dated_url : str
+        The settlement CSV URL, ready for a ``dt`` parameter.
+
+    Returns
+    -------
+    str | None
+        The ISO date of the session, or None when no recent session matches.
+    """
+    from datetime import timedelta
+
+    today = ny_today()
+
+    for offset in range(SETTLEMENT_LOOKBACK):
+        day = today - timedelta(days=offset)
+        dated = await _get_settlement_csv(f"{dated_url}dt={day}", **kwargs)
+
+        if not dated.empty and dated.equals(latest):
+            return day.isoformat()
+
+    return None
 
 
 async def get_settlement_prices(
@@ -723,9 +839,7 @@ async def get_settlement_prices(
 
     if final_settlement is True:
         return await _get_settlement_csv(
-            "https://www.cboe.com/us/futures/market_statistics"
-            + "/final_settlement_prices/csv/",
-            **kwargs,
+            f"{SETTLEMENT_STATISTICS}/final_settlement_prices/csv/", **kwargs
         )
 
     if archives is True:
@@ -736,17 +850,19 @@ async def get_settlement_prices(
         )
 
     query = "?options=t" if options is True else ""
+    separator = "&" if query else "?"
 
     if settlement_date is None:
         data = await _get_settlement_csv(SETTLEMENT_URL + query, **kwargs)
 
         if not data.empty:
-            data["settlement_date"] = ny_today().isoformat()
+            data["settlement_date"] = await _latest_session(
+                data, f"{SETTLEMENT_URL}{query}{separator}", **kwargs
+            )
 
             return data
 
     session = settlement_date or ny_today()
-    separator = "&" if query else "?"
 
     for offset in range(SETTLEMENT_LOOKBACK):
         day = session - timedelta(days=offset)
@@ -859,6 +975,40 @@ async def get_index_history(symbol: str, use_cache: bool = True) -> list[dict]:
             continue
 
         results.append(record)
+
+    if not results:
+        raise EmptyDataError(f"No published history was found for {symbol}.")
+
+    return results
+
+
+async def get_eu_index_history(symbol: str, use_cache: bool = True) -> list[dict]:
+    """Get the complete published daily closes of a Cboe Europe index.
+
+    Parameters
+    ----------
+    symbol : str
+        The Cboe Europe proprietary index symbol.
+    use_cache : bool
+        When True, the file is cached on disk for 24 hours.
+
+    Returns
+    -------
+    list[dict]
+        One record per session, of ``date`` (YYYY-MM-DD) and ``close``.
+
+    Raises
+    ------
+    EmptyDataError
+        If Cboe publishes no history for the symbol.
+    """
+    from openbb_core.provider.utils.errors import EmptyDataError
+
+    symbol = symbol.replace("^", "").upper()
+    response = await get_cboe_data(
+        f"{EU_INDEX_HISTORY_FILES}/{symbol}.json", use_cache=use_cache
+    )
+    results = response.get("data") if isinstance(response, dict) else None
 
     if not results:
         raise EmptyDataError(f"No published history was found for {symbol}.")
