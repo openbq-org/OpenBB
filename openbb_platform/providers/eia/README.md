@@ -74,7 +74,6 @@ returned; use `limit` to cap the row count.
 - `obb.eia.densified_biomass.*` - 8 wood pellet datasets
 - `obb.eia.nuclear_outages.*` - 3 daily outage datasets
 - `obb.eia.crude_oil_imports` - imports by origin, destination, and grade
-- `obb.eia.international` - country/region energy statistics
 - `obb.eia.seds` - State Energy Data System annual estimates
 - `obb.eia.total_energy` - Monthly Energy Review series by MSN mnemonic
 - `obb.eia.aeo` / `obb.eia.ieo` - Annual and International Energy Outlook projections by release
@@ -87,6 +86,12 @@ returned; use `limit` to cap the row count.
 
 ### Reports
 
+- `obb.eia.international.*` (API key not required) - EIA International Energy Statistics,
+  one command per published data file: `petroleum` (monthly, quarterly, or annual),
+  `natural_gas`, `coal_production`, `coal_trade`, `electricity`, `biofuels`,
+  `primary_energy`, `emissions`, and `end_use`. Filter by EIA country code or name,
+  product, activity, unit, and date. The APIv2 `international` route (petroleum only)
+  remains available through `obb.eia.data_browser`.
 - `petroleum_status_report` (API key not required) and `short_term_energy_outlook` are
   exposed under `obb.commodity` when `openbb-commodity` is installed, and under `obb.eia`
   otherwise.

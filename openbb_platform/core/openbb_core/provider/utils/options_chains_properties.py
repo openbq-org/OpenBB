@@ -1465,9 +1465,9 @@ class OptionsChainsProperties(Data):
         strangle_moneyness: List[float]
             List of OTM moneyness to target, expressed as a percent value between 0 and 100.
             Enter a single value, or multiple as a list.
-        synthetic_long: List[float]
+        synthetic_longs: List[float]
             List of strikes for a synthetic long position.
-        synthetic_short: List[float]
+        synthetic_shorts: List[float]
             List of strikes for a synthetic short position.
         vertical_calls: List[tuple]
             Call strikes for vertical spreads, entered as a list of paired tuples - [(sold strike, bought strike)].
@@ -1566,12 +1566,12 @@ class OptionsChainsProperties(Data):
             for c in vertical_puts:
                 p_strike1 = c[0]
                 p_strike2 = c[1]
-            for day in days:
-                put_spread = self.vertical_put_spread(
-                    day, p_strike1, p_strike2, underlying_price
-                )
-                if not put_spread.empty:
-                    put_spreads = concat([put_spreads, put_spread.transpose()])
+                for day in days:
+                    put_spread = self.vertical_put_spread(
+                        day, p_strike1, p_strike2, underlying_price
+                    )
+                    if not put_spread.empty:
+                        put_spreads = concat([put_spreads, put_spread.transpose()])
 
         if straddle_strike or straddle_strike == 0:
             straddle_strike = None if straddle_strike == 0 else straddle_strike
