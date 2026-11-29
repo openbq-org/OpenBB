@@ -690,6 +690,20 @@ class TestIndexConstituents:
         assert raw == [{"Weight": "1"}]
         helper.assert_awaited_once_with("X2CG", session="sod")
 
+    @pytest.mark.parametrize("symbol", ["BUKENGY", "BEPFIN", "BNL25P", "BUKHI50P"])
+    def test_index_without_a_constituents_file_is_not_a_choice(self, symbol):
+        """Cboe publishes no constituents file for its sector and factor indices."""
+        from typing import get_args
+
+        from pydantic import ValidationError
+
+        from openbb_cboe.utils.helpers import CONSTITUENTS_EU
+
+        assert symbol not in get_args(CONSTITUENTS_EU)
+
+        with pytest.raises(ValidationError):
+            CboeIndexConstituentsFetcher.transform_query({"symbol": symbol})
+
     def test_transform(self):
         """Percent change is normalized and context columns dropped."""
         query = CboeIndexConstituentsFetcher.transform_query({"symbol": "BUK100P"})
@@ -1128,6 +1142,24 @@ class TestFuturesSettlements:
             archives=False,
             final_settlement=False,
         )
+
+    def test_non_numeric_price_is_null(self):
+        """The options file prints CAB for cabinet trades; that price is null."""
+        csv = (
+            "Product,Symbol,Expiration Date,Price\n"
+            "IBYO,IBYO/H7 P16800,2027-03-01,0.7389\n"
+            "IBYO,IBYO/Z6 P17000,2026-12-01,CAB\n"
+        )
+        query = CboeFuturesSettlementsFetcher.transform_query({"options": True})
+
+        with patch(
+            "openbb_cboe.utils.helpers.get_cboe_data", new=AsyncMock(return_value=csv)
+        ):
+            raw = asyncio.run(CboeFuturesSettlementsFetcher.aextract_data(query, None))
+
+        results = CboeFuturesSettlementsFetcher.transform_data(query, raw)
+
+        assert [r.price for r in results] == [0.7389, None]
 
     def test_empty_raises(self):
         """A session with no published prices raises EmptyDataError."""

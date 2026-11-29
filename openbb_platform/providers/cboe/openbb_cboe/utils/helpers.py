@@ -59,6 +59,8 @@ GLOBAL_INDICES_FEED = (
 
 CONSTITUENTS_AU = Literal["X2C", "X2CF", "X2CG", "X2CN"]
 
+# The Cboe Europe indices with a constituents file. Cboe answers 403 for its
+# sector and factor indices, so they are not offered.
 CONSTITUENTS_EU = Literal[
     "BAT20P",
     "BBE20P",
@@ -70,18 +72,6 @@ CONSTITUENTS_EU = Literal[
     "BDK25P",
     "BEP50P",
     "BEPACP",
-    "BEPBUS",
-    "BEPCNC",
-    "BEPCONC",
-    "BEPCONS",
-    "BEPENGY",
-    "BEPFIN",
-    "BEPHLTH",
-    "BEPIND",
-    "BEPNEM",
-    "BEPTEC",
-    "BEPTEL",
-    "BEPUTL",
     "BEPXUKP",
     "BES35P",
     "BEZ50P",
@@ -91,7 +81,6 @@ CONSTITUENTS_EU = Literal[
     "BFRM20P",
     "BIE20P",
     "BIT40P",
-    "BNL25P",
     "BNLM25P",
     "BNO25G",
     "BNORD40P",
@@ -101,23 +90,7 @@ CONSTITUENTS_EU = Literal[
     "BUK250P",
     "BUK350P",
     "BUKAC",
-    "BUKBISP",
-    "BUKBUS",
-    "BUKCNC",
-    "BUKCONC",
-    "BUKCONS",
-    "BUKENGY",
-    "BUKFIN",
-    "BUKHI50P",
-    "BUKHLTH",
-    "BUKIND",
-    "BUKLO50P",
-    "BUKMINP",
-    "BUKNEM",
     "BUKSC",
-    "BUKTEC",
-    "BUKTEL",
-    "BUKUTL",
 ]
 
 
@@ -785,7 +758,7 @@ async def _get_settlement_csv(url: str, **kwargs) -> DataFrame:
     """
     from io import StringIO
 
-    from pandas import DataFrame, read_csv
+    from pandas import DataFrame, read_csv, to_numeric
 
     response = await get_cboe_data(url, use_cache=False, **kwargs)
     data = read_csv(StringIO(response), index_col=None, parse_dates=True)
@@ -794,6 +767,9 @@ async def _get_settlement_csv(url: str, **kwargs) -> DataFrame:
         return DataFrame()
 
     data.columns = [to_snake_case(c) for c in data.columns]
+
+    if "price" in data.columns:
+        data["price"] = to_numeric(data["price"], errors="coerce")
 
     return data.rename(columns={"expiration_date": "expiration"})
 
