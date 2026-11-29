@@ -4,7 +4,6 @@ import re
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -88,7 +87,6 @@ _MAP_LAYOUT_CSS = _style("map_layout.css")
 _MAP_CONTRAST_CSS = _style("map_contrast.css")
 _NGQS_GRID_CSS = _style("ngqs_grid.css")
 _STATES_CSS = _style("states.css")
-_INTERNATIONAL_CSS = _style("international.css")
 _ARTICLE_CSS = _style("article.css")
 _VIEW_BRIDGE_TEMPLATE = _script("view_bridge.js")
 
@@ -197,12 +195,6 @@ EIA_DATA_BROWSERS: dict[str, dict[str, str]] = {
         "path": "outlooks/aeo/data/browser/",
         "hash": "",
     },
-    "international": {
-        "description": "International energy statistics for more than 200 countries and regions: production, consumption, imports, exports, reserves, and carbon dioxide emissions for petroleum and other liquids, natural gas, coal, electricity, nuclear, and renewables.",
-        "label": "International",
-        "path": "international/overview/world",
-        "hash": "",
-    },
     "petroleum_imports": {
         "description": "Company-level U.S. crude oil and petroleum product imports (Form EIA-814): volumes by country of origin, port and PAD District of entry, processing refinery and company, crude grade, and API gravity - monthly and annual.",
         "label": "Petroleum Imports",
@@ -268,11 +260,6 @@ _NOT_TABLE_RE = re.compile(
     r"|/status\.json"
     r"|/release_dates\.json"
     r"|/ngqs/data/(?:version|report|items|sortby)(?:\?|$)"
-    r"|/international/api/(?:activities|configurations|countries|country_groups"
-    r"|fips_groups|frequencies|max_min_periods|political_groups|product_activities"
-    r"|products|selection_trees|unit_groups|unit_groups_assoc|units|views)/data"
-    r"|/international/api/articles/"
-    r"|/international/(?:content|api/analysis|api/other-groups\.json)"
     r"|/states/api/Projects/States/Json/"
     r"|/states/rankings/getRankingCategories"
     r"|/states/content/(?:facts|tie|resources|l2articles"
@@ -511,8 +498,6 @@ def rewrite_html(
         injected += _NGQS_GRID_CSS
     if browser.startswith("states"):
         injected += _STATES_CSS
-    if browser.startswith("international"):
-        injected += _INTERNATIONAL_CSS
     if browser:
         injected += (
             _xhr_tag_js(browser, user)
@@ -1249,232 +1234,6 @@ def _state_map_rows(series: dict) -> list[dict]:
     return rows
 
 
-def _intl_value(point):
-    """Return a point's full-precision value, or None for missing markers."""
-    if not isinstance(point, list):
-        return point
-    value = point[-1] if point else None
-    return None if isinstance(value, str) else value
-
-
-def _parse_intl_id(series_id: str) -> tuple[str, str, str, str]:
-    """Split an ``INTL.<product>-<activity>-<region>-<unit>.<freq>`` id.
-
-    Returns ``(product, activity, region, unit)``; the product and activity are
-    empty when the id carries only a region and unit.
-    """
-    core = series_id[5:] if series_id.startswith("INTL.") else series_id
-    segments = core.rsplit(".", 1)[0].split("-")
-    if len(segments) < 2:
-        return "", "", "", ""
-    if len(segments) < 4:
-        return "", "", segments[-2], segments[-1]
-    return segments[0], segments[1], segments[-2], segments[-1]
-
-
-def _sentence(name: str) -> str:
-    """Capitalise an EIA label without touching the rest of its casing."""
-    return name[:1].upper() + name[1:] if name else ""
-
-
-def _intl_row_label(product: str, activity: str, labels: dict) -> str:
-    """Name a row the way the browser's table does.
-
-    EIA labels a top-level product's row with the activity it totals
-    (``Production``), and each child product's row with the product itself
-    (``Fuel ethanol``).
-    """
-    products = labels.get("product") or {}
-    activities = labels.get("activity") or {}
-    parents = labels.get("parent") or {}
-    if product and product in products and parents.get(product) is not None:
-        return _sentence(products[product])
-    if activity and activity in activities:
-        return _sentence(activities[activity])
-    return _sentence(products.get(product, ""))
-
-
-def _epoch_period(stamp, frequency: str) -> str:
-    """Render an epoch-millisecond timestamp as the EIA period code for a frequency."""
-    from datetime import datetime
-
-    try:
-        moment = datetime.fromtimestamp(int(stamp) / 1000, tz=UTC)
-    except (TypeError, ValueError, OSError, OverflowError):
-        return ""
-    if frequency == "M":
-        return f"{moment.year}{moment.month:02d}"
-    if frequency == "D":
-        return f"{moment.year}{moment.month:02d}{moment.day:02d}"
-    if frequency == "Q":
-        return f"{moment.year}-Q{(moment.month - 1) // 3 + 1}"
-    return str(moment.year)
-
-
-def _is_intl_infographic(data) -> bool:
-    """Return True for the International overview's ``series_data/infographic`` rows."""
-    return (
-        isinstance(data, list)
-        and bool(data)
-        and isinstance(data[0], dict)
-        and "series_id" in data[0]
-        and isinstance(data[0].get("data"), list)
-    )
-
-
-def _is_intl_ranking(data) -> bool:
-    """Return True for the International overview's flat ``ranking`` records."""
-    return (
-        isinstance(data, list)
-        and bool(data)
-        and isinstance(data[0], dict)
-        and "ranking" in data[0]
-        and "iso" in data[0]
-        and "productid" in data[0]
-    )
-
-
-def _ranking_period(value) -> str:
-    """Return the four-digit year carried by a ranking's date field."""
-    match = re.search(r"\d{4}", str(value if value is not None else ""))
-    return match.group(0) if match else ""
-
-
-def _intl_ranking_rows(records: list, labels: dict | None = None) -> list[dict]:
-    """One row per International overview ranking, labelled from the config feeds."""
-    labels = labels or {}
-    products = labels.get("product") or {}
-    activities = labels.get("activity") or {}
-    regions = labels.get("region") or {}
-    units = labels.get("unit") or {}
-    rows: list[dict] = []
-    for entry in records:
-        if not isinstance(entry, dict):
-            continue
-        product = products.get(str(entry.get("productid"))) or ""
-        activity = activities.get(str(entry.get("activityid"))) or ""
-        iso = str(entry.get("iso") or "")
-        unit_code = entry.get("unitcode")
-        value = entry.get("unrounded_value")
-        if value is None:
-            value = entry.get("value")
-        rows.append(
-            {
-                "category": _sentence(
-                    " ".join(part for part in (product, activity) if part)
-                )
-                or iso,
-                "country": regions.get(iso) or iso,
-                "rank": _num(entry.get("ranking")),
-                "value": _num(value),
-                "units": units.get(unit_code) or (unit_code or ""),
-                "period": _ranking_period(entry.get("date")),
-                "source_key": iso,
-            }
-        )
-    return rows
-
-
-def _intl_row(
-    series_id: str, country: str, unit: str, labels: dict
-) -> tuple[str, str, str, str]:
-    """Return ``(label, country, units, source_key)`` for one International series."""
-    product, activity, region, coded_unit = _parse_intl_id(series_id)
-    regions = labels.get("region") or {}
-    units_map = labels.get("unit") or {}
-    unit = unit or coded_unit
-    return (
-        _intl_row_label(product, activity, labels) or series_id,
-        country or regions.get(region) or region,
-        units_map.get(unit) or unit,
-        series_id,
-    )
-
-
-def _intl_infographic_rows(records: list, labels: dict | None = None) -> list[dict]:
-    """One row per International overview series, periods as columns."""
-    labels = labels or {}
-    parsed: list[tuple[tuple[str, str, str, str], dict]] = []
-    all_periods: set = set()
-    for entry in records:
-        if not isinstance(entry, dict):
-            continue
-        frequency = str(entry.get("frequency") or "A")
-        points: dict = {}
-        for point in entry.get("data") or []:
-            if not isinstance(point, dict):
-                continue
-            period = _epoch_period(point.get("date"), frequency)
-            if period:
-                points[period] = point.get("value")
-        all_periods.update(points)
-        iso = str(entry.get("iso") or "")
-        regions = labels.get("region") or {}
-        country = regions.get(iso) or iso or str(entry.get("name") or "")
-        parsed.append(
-            (
-                _intl_row(
-                    str(entry.get("series_id") or ""),
-                    country,
-                    str(entry.get("unit") or ""),
-                    labels,
-                ),
-                points,
-            )
-        )
-
-    columns = _period_columns(all_periods)
-    rows: list[dict] = []
-    for (label, country, units, source), points in parsed:
-        row: dict = {
-            "category": label,
-            "country": country,
-            "units": units,
-            "source_key": source,
-        }
-        for display, raw in columns:
-            row[display] = _num(points.get(raw))
-        rows.append(row)
-    return rows
-
-
-def _intl_series_rows(data: dict, labels: dict | None = None) -> list[dict]:
-    """One row per International series, periods as columns, ordered as displayed.
-
-    The grid groups by country -- World first, then the countries by name -- and
-    keeps the product order the payload arrives in. The payload itself is keyed
-    product-first, so it has to be regrouped to match the table on screen.
-    """
-    labels = labels or {}
-    order_map: dict[str, int] = labels.get("product_order") or {}
-    parsed: list[tuple[tuple, tuple[str, str, str, str], dict]] = []
-    all_periods: set = set()
-    for series_id, points in data.items():
-        if not isinstance(points, dict):
-            continue
-        product = _parse_intl_id(series_id)[0]
-        order = (order_map.get(str(product), len(order_map)), str(product))
-        flat = {period: _intl_value(point) for period, point in points.items()}
-        all_periods.update(flat.keys())
-        parsed.append((order, _intl_row(series_id, "", "", labels), flat))
-
-    parsed.sort(key=lambda item: (item[1][1] != "World", item[1][1], item[0]))
-
-    columns = _period_columns(all_periods)
-    rows: list[dict] = []
-    for _order, (label, country, units, source), flat in parsed:
-        row: dict = {
-            "category": label,
-            "country": country,
-            "units": units,
-            "source_key": source,
-        }
-        for display, raw in columns:
-            row[display] = _num(flat.get(raw))
-        rows.append(row)
-    return rows
-
-
 def _plant_list_rows(payload: dict) -> list[dict] | None:
     """Rows for the plant-level views, whose table is a record per plant.
 
@@ -1535,11 +1294,7 @@ def _keyed_payload_rows(payload: dict) -> list[dict]:
 
 
 def _data_payload_rows(data) -> list[dict]:
-    """Rows for a ``data``-keyed payload (International series, overview, or plain)."""
-    if isinstance(data, dict):
-        return _intl_series_rows(data)
-    if _is_intl_infographic(data):
-        return _intl_infographic_rows(data)
+    """Rows for a plain ``data``-keyed list payload."""
     return (
         [row for row in data if isinstance(row, dict)] if isinstance(data, list) else []
     )
@@ -1718,60 +1473,6 @@ def _imports_rows(records: list, labels: dict | None = None) -> list[dict]:
     return rows
 
 
-_INTL_LABELS: dict = {}
-_INTL_LABEL_FEEDS = ("countries", "political_groups", "units", "products", "activities")
-
-
-async def _intl_label_maps() -> dict:
-    """Return the region, unit, product and activity names International rows need."""
-    import json
-
-    if _INTL_LABELS:
-        return _INTL_LABELS
-    feeds: dict[str, list] = {}
-    try:
-        for feed in _INTL_LABEL_FEEDS:
-            body, _ = await _fetch_upstream(
-                f"{_EIA_ORIGIN}/international/api/{feed}/data"
-            )
-            feeds[feed] = json.loads(body).get("data", [])
-    except (ValueError, OSError):
-        return {}
-    region_map = {c["iso"]: c["name"] for c in feeds["countries"] if c.get("iso")}
-    region_map.update(
-        {
-            g["iso"]: g["name"]
-            for g in feeds["political_groups"]
-            if g.get("iso") and g.get("name")
-        }
-    )
-    labels = {
-        "region": region_map,
-        "unit": {
-            u["code"]: (u.get("short_name") or u.get("name"))
-            for u in feeds["units"]
-            if u.get("code")
-        },
-        "product": {
-            str(p["id"]): p["name"] for p in feeds["products"] if p.get("name")
-        },
-        "activity": {
-            str(a["id"]): a["name"] for a in feeds["activities"] if a.get("name")
-        },
-        "parent": {
-            str(p["id"]): p.get("parent") for p in feeds["products"] if p.get("id")
-        },
-        "product_order": {
-            str(p["id"]): index
-            for index, p in enumerate(feeds["products"])
-            if p.get("id") is not None
-        },
-    }
-    if region_map:
-        _INTL_LABELS.update(labels)
-    return labels
-
-
 _PAYLOAD_FIRST = frozenset({"petroleum_imports"})
 
 
@@ -1894,7 +1595,6 @@ async def raw_table(browser: str, spec: dict, user: str = "") -> list[dict]:
         payload = json.loads(body)
     except (ValueError, AttributeError):
         return (get_table_rows(path, user, view) or []) if payload_first else []
-    payload = await _all_pages(request, payload)
     labelled = await _labelled_rows(browser, payload, view)
     result = rows_from_payload(payload) if labelled is None else labelled
     return (
@@ -1904,74 +1604,16 @@ async def raw_table(browser: str, spec: dict, user: str = "") -> list[dict]:
     )
 
 
-async def _all_pages(request: dict, payload):
-    """Follow a paged payload to its end, so ``raw`` is never a partial table.
-
-    The page asks for ``limit`` series at a time and stitches the pages together
-    as they land. Replaying only the request that was recorded would answer with
-    the first page and silently drop the rest of the table.
-    """
-    import json
-    from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
-
-    if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
-        return payload
-    total = payload.get("totalCount")
-    if not isinstance(total, int) or len(payload["data"]) >= total:
-        return payload
-
-    parts = urlparse(request["url"])
-    query = dict(parse_qsl(parts.query))
-    try:
-        limit = int(query.get("limit", 0))
-    except ValueError:
-        return payload
-    if limit <= 0:
-        return payload
-
-    merged = dict(payload["data"])
-    offset = limit
-    while len(merged) < total and offset < total:
-        query["offset"] = str(offset)
-        page_url = urlunparse(parts._replace(query=urlencode(query, safe="~,")))
-        body, _ = await _fetch_upstream(page_url)
-        try:
-            page = json.loads(body)
-        except (ValueError, AttributeError):
-            break
-        chunk = page.get("data") if isinstance(page, dict) else None
-        if not isinstance(chunk, dict) or not chunk:
-            break
-        merged.update(chunk)
-        offset += limit
-
-    return {**payload, "data": merged, "recordCount": len(merged)}
-
-
 async def _labelled_rows(browser: str, payload, view: str = "") -> list[dict] | None:
     """Rows for the browsers whose tables are labelled from a separate config."""
     if not isinstance(payload, dict):
         return None
-    if browser == "international":
-        return await _intl_rows(payload)
     if browser == "petroleum_imports":
         records = payload.get("TABLE_DATA")
         if isinstance(records, list) and records:
             return _imports_rows(records, await _imports_label_maps())
     if browser == "natural_gas_query" and isinstance(payload.get("columns"), list):
         return _ngqs_rows(payload)
-    return None
-
-
-async def _intl_rows(payload: dict) -> list[dict] | None:
-    """Rows for an International payload, labelled the way its table is."""
-    data = payload.get("data")
-    if isinstance(data, dict):
-        return _intl_series_rows(data, await _intl_label_maps())
-    if isinstance(data, list) and _is_intl_infographic(data):
-        return _intl_infographic_rows(data, await _intl_label_maps())
-    if isinstance(data, list) and _is_intl_ranking(data):
-        return _intl_ranking_rows(data, await _intl_label_maps())
     return None
 
 

@@ -316,16 +316,19 @@ def resolve_frequency(spec: dict[str, Any], frequency: str | None) -> tuple[str,
         The frequency id and its specification (format, path).
     """
     frequencies = spec["frequencies"]
-    if frequency is None:
-        frequency = spec.get("default_frequency") or next(iter(frequencies))
-    if frequency not in frequencies:
+    selected: str = (
+        frequency
+        if frequency is not None
+        else spec.get("default_frequency") or next(iter(frequencies))
+    )
+    if selected not in frequencies:
         raise OpenBBError(
             ValueError(
-                f"Frequency '{frequency}' is not available for '{spec['path']}'."
+                f"Frequency '{selected}' is not available for '{spec['path']}'."
                 f" Choices: {', '.join(frequencies)}"
             )
         )
-    return frequency, frequencies[frequency]
+    return selected, frequencies[selected]
 
 
 def resolve_data_columns(spec: dict[str, Any], data_type: str | None) -> list[str]:

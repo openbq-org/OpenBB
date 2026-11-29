@@ -31,7 +31,7 @@ def test_cboe_index_snapshots(params, obb):
     "params",
     [
         {"symbol": "VIX"},
-        {"symbol": "X2C", "start_date": "2024-01-01"},
+        {"symbol": "BUK100P", "start_date": "2024-01-01"},
         {"symbol": "BUK100P", "interval": "1m"},
     ],
 )
@@ -174,7 +174,7 @@ def test_cboe_futures_settlement_prices(params, obb):
     assert len(result) > 0
 
 
-@pytest.mark.parametrize("params", [{}, {"symbol": "BXM"}])
+@pytest.mark.parametrize("params", [{}, {"symbol": "X2C"}])
 @pytest.mark.integration
 def test_cboe_index_documents(params, obb):
     """Test the index documents endpoint."""

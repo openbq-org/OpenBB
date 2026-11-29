@@ -133,6 +133,15 @@ def test_an_entry_the_curve_does_not_hold_leaves_it_whole():
     assert curve.near_rates((7, 9.0)) == [1.0]
 
 
+def test_an_entry_between_the_held_rates_leaves_the_curve_whole():
+    curve = ObservationCurve([_obs(5, 1.0), _obs(5, 3.0), _obs(30, 2.0), _obs(30, 4.0)])
+
+    assert curve.curve((30, 3.0)) is curve.curve()
+    assert curve.curve((5, 2.0)) is curve.curve()
+    assert curve.near_rates((5, 2.0)) == [1.0, 3.0]
+    assert curve.near_rates((5, 0.5)) == [1.0, 3.0]
+
+
 def test_a_spot_dated_print_does_not_move_the_curve():
     curve = ObservationCurve([_obs(1, 9.0), _obs(5, 1.0), _obs(30, 2.0)])
 

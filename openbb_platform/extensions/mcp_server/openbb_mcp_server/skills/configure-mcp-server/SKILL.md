@@ -1,5 +1,5 @@
 ---
-name: configure_mcp_server
+name: configure-mcp-server
 description: This guide covers installation, configuration, authentication, tool discovery, prompt management, and client integration for `openbb-mcp-server`.
 ---
 
@@ -565,10 +565,10 @@ Each skill is accessible at a `skill://<name>/SKILL.md` URI.
 
 ```
 # Discover available skills
-list_resources()  # returns skill://develop_extension/SKILL.md, etc.
+list_resources()  # returns skill://develop-extension/SKILL.md, etc.
 
 # Read a specific skill
-read_resource("skill://configure_mcp_server/SKILL.md")
+read_resource("skill://configure-mcp-server/SKILL.md")
 ```
 
 Custom skills directory:
@@ -694,8 +694,9 @@ Beyond one tool per route, every server provides:
 - **`openbb-cli` dispatcher tools** — with the `cli` extra and
   `enable_cli_tools`.
 - **`install_skill`** — writes a skill into the bundled or a vendor skills
-  directory. Skill names are limited to lowercase letters, digits,
-  underscores, and hyphens, and file paths must stay inside the skill
+  directory. Skill names are limited to lowercase letters, digits, and single
+  hyphens, `SKILL.md` must start with frontmatter whose `name` equals the
+  skill name, and file paths must stay inside the skill
   directory, but any connected client can call it. When clients are
   untrusted, keep the skills directories read-only for the server process or
   require `server_auth`.
