@@ -5,11 +5,11 @@ description = "OpenBB Platform MCP Server: Model-Context-Protocol bridge for the
 authors = [{ name = "OpenBB Team", email = "hello@openbb.co" }]
 license = { text = "Apache-2.0" }
 readme = "README.md"
-requires-python = ">=3.11,<4"
+requires-python = ">=3.11.5,<4"
 dependencies = [
     "openbb-core>=2.0.1",
     "fastapi>=0.138.2",
-    "fastmcp>=4.0.9",
+    "fastmcp>=4.2.0",
 ]
 
 [project.optional-dependencies]
@@ -123,7 +123,7 @@ include = ["openbb_mcp_server"]
 exclude = ["openbb_mcp_server/skills", "tests", "integration"]
 
 [tool.ty.rules]
-unresolved-import = "ignore"
+import-not-found = "ignore"
 
 [tool.coverage.run]
 branch = true
@@ -142,6 +142,7 @@ exclude_lines = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "error",
     "ignore::DeprecationWarning:openbb_core.provider.utils.client",

@@ -116,16 +116,25 @@ class CboeIndexHistoricalFetcher(
 
         from openbb_cboe.utils.helpers import (
             TICKER_EXCEPTIONS,
+            get_eu_index_history,
             get_index_directory,
             get_index_history,
+            json_callback,
         )
 
         symbols = query.symbol.split(",")
+        indexes = await get_index_directory(use_cache=query.use_cache)
+        indexes = indexes.set_index("index_symbol")
+        eu_indexes = indexes[indexes["source"] == "eu_proprietary_index"]
 
         if query.interval == "1d":
             histories = await gather(
                 *[
-                    get_index_history(symbol, use_cache=query.use_cache)
+                    (
+                        get_eu_index_history
+                        if symbol.replace("^", "") in eu_indexes.index
+                        else get_index_history
+                    )(symbol, use_cache=query.use_cache)
                     for symbol in symbols
                 ]
             )
@@ -134,10 +143,6 @@ class CboeIndexHistoricalFetcher(
                 {"symbol": symbol, "data": history}
                 for symbol, history in zip(symbols, histories)
             ]
-
-        indexes = await get_index_directory(use_cache=query.use_cache)
-        indexes = indexes.set_index("index_symbol")
-        eu_indexes = indexes[indexes["source"] == "eu_proprietary_index"]
 
         def _generate_intraday_url(symbol: str) -> str:
             """Generate the intraday chart URL for the data."""
@@ -164,7 +169,7 @@ class CboeIndexHistoricalFetcher(
 
         urls = [_generate_intraday_url(symbol) for symbol in symbols]
 
-        return await amake_requests(urls, **kwargs)
+        return await amake_requests(urls, response_callback=json_callback, **kwargs)
 
     @staticmethod
     def transform_data(
@@ -188,7 +193,8 @@ class CboeIndexHistoricalFetcher(
             if query.interval == "1d":
                 result = DataFrame(_temp)
                 result["date"] = to_datetime(
-                    result["date"], format="%m/%d/%Y"
+                    result["date"],
+                    format="%Y-%m-%d" if "-" in str(_temp[0]["date"]) else "%m/%d/%Y",
                 ).dt.strftime("%Y-%m-%d")
             else:
                 _datetime = Series([d["datetime"] for d in _temp]).rename("date")

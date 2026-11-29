@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import pickle
 import sqlite3
 import subprocess
 import sys
@@ -23,9 +24,11 @@ from openbb_cboe.utils import helpers
 class FakeResponse:
     """Minimal stand-in for an aiohttp client response."""
 
-    def __init__(self, content_type, payload):
+    def __init__(self, content_type, payload, status=200, url="https://cboe.test/a"):
         self.headers = {"Content-Type": content_type}
         self._payload = payload
+        self.status = status
+        self.url = url
 
     async def json(self):
         """Return the JSON payload."""
@@ -63,6 +66,21 @@ class FakeCachedSession:
     async def close(self):
         """Record that the session was closed."""
         self.closed = True
+
+
+def _raise_partitioned_cookie_error():
+    """Fail the way Python 3.13 and earlier load a cookie marked Partitioned."""
+    from http.cookies import CookieError
+
+    raise CookieError("Invalid attribute 'partitioned'")
+
+
+class _StoredByPython314:
+    """A pickled response that only a newer Python can load."""
+
+    def __reduce__(self):
+        """Rebuild by raising, as a Python without the attribute does."""
+        return (_raise_partitioned_cookie_error, ())
 
 
 @pytest.fixture
@@ -172,6 +190,46 @@ class TestResponseCallback:
         response = FakeResponse("application/octet-stream", b"\x00\x01")
 
         assert asyncio.run(helpers.response_callback(response, None)) == b"\x00\x01"
+
+    def test_block_page_raises(self):
+        """Cboe's HTML 403 block page raises instead of being parsed as data."""
+        from openbb_core.provider.utils.errors import UnauthorizedError
+
+        response = FakeResponse(
+            "text/html; charset=utf-8",
+            "<html>Sorry, you have been blocked</html>",
+            status=403,
+            url="https://cdn-api.cboe.com/api/global/delayed_quotes/quotes/AAPL.json",
+        )
+
+        with pytest.raises(UnauthorizedError, match=r"HTTP 403.*quotes/AAPL\.json"):
+            asyncio.run(helpers.response_callback(response, None))
+
+    def test_missing_file_403_is_returned(self):
+        """The storage's XML 403 for a missing file is left to the caller."""
+        body = b"<Error><Code>AccessDenied</Code></Error>"
+        response = FakeResponse("application/xml", body, status=403)
+
+        assert asyncio.run(helpers.response_callback(response, None)) == body
+
+
+class TestJsonCallback:
+    """JSON parsing with the block check in ``json_callback``."""
+
+    def test_json(self):
+        """A good response returns its JSON."""
+        response = FakeResponse("application/json", {"data": [1]})
+
+        assert asyncio.run(helpers.json_callback(response, None)) == {"data": [1]}
+
+    def test_block_page_raises(self):
+        """A block page raises before any JSON is decoded."""
+        from openbb_core.provider.utils.errors import UnauthorizedError
+
+        response = FakeResponse("text/html", "<html></html>", status=403)
+
+        with pytest.raises(UnauthorizedError):
+            asyncio.run(helpers.json_callback(response, None))
 
 
 class TestGetCboeData:
@@ -366,18 +424,21 @@ class TestSettlementPrices:
     @pytest.mark.parametrize(
         "kwargs, expected",
         [
-            ({}, "https://www.cboe.com/us/futures/market_statistics/settlement/csv"),
+            (
+                {},
+                "https://www-api.cboe.com/us/futures/market_statistics/settlement/csv",
+            ),
             (
                 {"options": True},
-                "https://www.cboe.com/us/futures/market_statistics/settlement/csv?options=t",
+                "https://www-api.cboe.com/us/futures/market_statistics/settlement/csv?options=t",
             ),
             (
                 {"settlement_date": date(2024, 6, 27)},
-                "https://www.cboe.com/us/futures/market_statistics/settlement/csv?dt=2024-06-27",
+                "https://www-api.cboe.com/us/futures/market_statistics/settlement/csv?dt=2024-06-27",
             ),
             (
                 {"settlement_date": date(2024, 6, 27), "options": True},
-                "https://www.cboe.com/us/futures/market_statistics/settlement/csv?options=t&dt=2024-06-27",
+                "https://www-api.cboe.com/us/futures/market_statistics/settlement/csv?options=t&dt=2024-06-27",
             ),
             (
                 {"archives": True},
@@ -385,7 +446,7 @@ class TestSettlementPrices:
             ),
             (
                 {"final_settlement": True},
-                "https://www.cboe.com/us/futures/market_statistics/final_settlement_prices/csv/",
+                "https://www-api.cboe.com/us/futures/market_statistics/final_settlement_prices/csv/",
             ),
         ],
     )
@@ -397,7 +458,7 @@ class TestSettlementPrices:
         with patch.object(helpers, "get_cboe_data", new=mock):
             data = asyncio.run(helpers.get_settlement_prices(**kwargs))
 
-        assert mock.await_args.args[0] == expected
+        assert mock.await_args_list[0].args[0] == expected
         assert data["expiration"].tolist() == ["2024-06-27"]
         assert data.columns.tolist()[:4] == ["product", "symbol", "expiration", "price"]
 
@@ -410,17 +471,41 @@ class TestSettlementPrices:
 
         assert data.empty
 
-    def test_session_stamp_is_anchored_to_new_york(self):
-        """The live settlement session is stamped with the New York date."""
-        csv = "Product,Symbol,Expiration Date,Price\nVX,VX/N4,2026-07-01,12.5\n"
+    def test_undated_session_is_the_dated_csv_it_matches(self):
+        """On a Saturday the latest CSV is Friday's, and is stamped with Friday."""
+        friday = "Product,Symbol,Expiration Date,Price\nVX,VX/Z6,2026-12-16,22.84\n"
+        csvs = {
+            helpers.SETTLEMENT_URL: friday,
+            f"{helpers.SETTLEMENT_URL}?dt=2026-11-28": "Product,Symbol,Expiration Date,Price\n",
+            f"{helpers.SETTLEMENT_URL}?dt=2026-11-27": friday,
+        }
+
+        async def fetch(url, **kwargs):
+            return csvs[url]
 
         with (
-            patch.object(helpers, "get_cboe_data", new=AsyncMock(return_value=csv)),
-            patch.object(helpers, "ny_today", return_value=date(2026, 7, 1)),
+            patch.object(helpers, "get_cboe_data", new=fetch),
+            patch.object(helpers, "ny_today", return_value=date(2026, 11, 28)),
         ):
             data = asyncio.run(helpers.get_settlement_prices())
 
-        assert data["settlement_date"].tolist() == ["2026-07-01"]
+        assert data["settlement_date"].tolist() == ["2026-11-27"]
+
+    def test_undated_session_without_a_match_is_unknown(self):
+        """When no recent dated CSV matches, the session is left unknown."""
+        latest = "Product,Symbol,Expiration Date,Price\nVX,VX/Z6,2026-12-16,22.84\n"
+        other = "Product,Symbol,Expiration Date,Price\nVX,VX/Z6,2026-12-16,21.00\n"
+
+        async def fetch(url, **kwargs):
+            return latest if url == helpers.SETTLEMENT_URL else other
+
+        with (
+            patch.object(helpers, "get_cboe_data", new=fetch),
+            patch.object(helpers, "ny_today", return_value=date(2026, 11, 28)),
+        ):
+            data = asyncio.run(helpers.get_settlement_prices())
+
+        assert data["settlement_date"].tolist() == [None]
 
 
 class TestChoices:
@@ -573,6 +658,41 @@ class TestIndexHistoryFiles:
             pytest.raises(EmptyDataError, match="No published history"),
         ):
             asyncio.run(helpers.get_index_history("SPX"))
+
+
+class TestEuIndexHistoryFiles:
+    """The published Cboe Europe daily history files."""
+
+    def test_reads_the_symbol_file(self):
+        """The records of the symbol's file are returned as published."""
+        payload = {
+            "timestamp": "2026-11-27",
+            "data": [{"date": "2026-11-27", "close": 1058.5934579053176}],
+        }
+        fetch = AsyncMock(return_value=payload)
+
+        with patch.object(helpers, "get_cboe_data", new=fetch):
+            rows = asyncio.run(helpers.get_eu_index_history("^buk100p"))
+
+        assert rows == payload["data"]
+        fetch.assert_awaited_once_with(
+            f"{helpers.EU_INDEX_HISTORY_FILES}/BUK100P.json", use_cache=True
+        )
+
+    @pytest.mark.parametrize(
+        "response", [{"data": []}, b"<Error><Code>AccessDenied</Code></Error>"]
+    )
+    def test_unpublished_symbol_raises(self, response):
+        """An empty file, or the storage's answer for a missing one, raises."""
+        from openbb_core.provider.utils.errors import EmptyDataError
+
+        with (
+            patch.object(
+                helpers, "get_cboe_data", new=AsyncMock(return_value=response)
+            ),
+            pytest.raises(EmptyDataError, match="No published history"),
+        ):
+            asyncio.run(helpers.get_eu_index_history("NOPE"))
 
 
 class TestGlobalIndicesFeed:
@@ -858,12 +978,38 @@ class TestResponseCache:
             "/GlobalIndices.csv": 900,
             "https://cdn.cboe.com/api/global/us_indices/daily_prices"
             "/VIX_History.csv": 3600 * 6,
+            "https://cdn.cboe.com/api/global/european_indices/index_history"
+            "/BUK100P.json": 3600 * 6,
             "https://www.cboe.com/us/options/symboldir"
             "/equity_index_options/?download=csv": 3600 * 24,
         }
 
         for url, seconds in expiry.items():
             assert get_url_expiration(url, helpers.CACHE_TTL) == seconds, url
+
+    def test_an_entry_this_python_cannot_load_is_a_miss_and_is_swept(self, cache_file):
+        """A response another Python version stored is fetched again, then dropped."""
+
+        async def run():
+            backend = helpers._new_backend()
+
+            try:
+                await backend.responses.write("key", pickle.dumps(_StoredByPython314()))
+                missed = await backend.get_response("key")
+                await backend.delete_expired_responses()
+                left = await backend.responses.size()
+            finally:
+                await backend.close()
+
+            return missed, left
+
+        assert asyncio.run(run()) == (None, 0)
+
+    def test_the_serializer_round_trips_what_it_can_load(self):
+        """Entries this Python can rebuild come back unchanged."""
+        serializer = helpers._CacheSerializer()
+
+        assert serializer.loads(serializer.dumps({"a": [1, 2]})) == {"a": [1, 2]}
 
     def test_an_expired_response_is_deleted_not_just_ignored(self):
         """An expiry alone leaves the row behind and the file grows forever."""
