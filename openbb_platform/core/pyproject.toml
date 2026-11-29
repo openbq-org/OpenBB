@@ -5,7 +5,7 @@ description = "OpenBB package with core functionality."
 authors = [{ name = "OpenBB Team", email = "hello@openbb.co" }]
 license = { text = "Apache-2.0" }
 readme = "README.md"
-requires-python = ">=3.11,<4"
+requires-python = ">=3.11.5,<4"
 dependencies = [
     "uvicorn>=0.48.0",
     "websockets>=15.0",
@@ -143,7 +143,7 @@ exclude = [
 ]
 
 [tool.ty.rules]
-unresolved-import = "warn"
+import-not-found = "warn"
 
 [[tool.ty.overrides]]
 # file_lock.py is cross-platform (fcntl/msvcrt) - silence platform-specific noise.
