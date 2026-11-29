@@ -9,7 +9,7 @@ requires-python = ">=3.11.5,<4"
 dependencies = [
     "openbb-core>=2.0.1",
     "fastapi>=0.138.2",
-    "fastmcp>=4.0.9",
+    "fastmcp>=4.2.0",
 ]
 
 [project.optional-dependencies]
@@ -142,6 +142,7 @@ exclude_lines = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
+asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "error",
     "ignore::DeprecationWarning:openbb_core.provider.utils.client",

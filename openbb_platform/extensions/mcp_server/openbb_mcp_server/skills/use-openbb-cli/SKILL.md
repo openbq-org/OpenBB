@@ -1,5 +1,5 @@
 ---
-name: use_openbb_cli
+name: use-openbb-cli
 description: This guide covers the `openbb` command-line surface — running commands, generating `.spec` files, dispatching against precomputed specs, and feeding spec output back into `openbb-mcp` for spec-driven proxy mode.
 ---
 
@@ -290,7 +290,7 @@ Authorization = "Bearer $OPENBB_UPSTREAM_TOKEN"
 
 The MCP server synthesizes a FastAPI proxy app from the spec's commands;
 FastMCP exposes the routes as MCP tools; per-tool dispatch forwards to the
-spec's `base_url` over `aiohttp`. See `configure_mcp_server` for multi-spec
+spec's `base_url` over `aiohttp`. See `configure-mcp-server` for multi-spec
 mounts (`[mcp.spec.NAME]`), per-spec auth/middleware hooks, and the
 `content_sha256` provenance pin.
 
