@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from math import exp
+from math import exp, log
 
 import numpy as np
 import pytest
@@ -9,6 +9,7 @@ from openbb_cftc.utils import (
     fx_vol,
 )
 from openbb_cftc.utils.constants import FX_PAIRS
+from openbb_cftc.utils.fx import extract_fx_observations
 
 DAY = date(2026, 7, 24)
 YEARS = (0.003, 0.01, 0.03, 0.08, 0.2, 0.5, 1.0, 2.0)
@@ -145,7 +146,25 @@ def _random_day(rng, key):
             _print(key, center, 30, **{"Action type": "TERM", "Event type": "ETRM"})
         )
 
+    if rng.random() < 0.3:
+        records.append(_print(key, center, 30, **{"Package indicator": "TRUE"}))
+
+    if rng.random() < 0.3:
+        records.append(
+            _print(key, center, 14, **{"UPI FISN": FX_PAIRS[key]["swap_fisn"]})
+        )
+
     if key == "EURCHF":
+        for _ in range(int(rng.integers(0, 3))):
+            records.append(
+                _print(
+                    key,
+                    center * exp(float(rng.normal(0, 0.003))),
+                    int(rng.choice((9, 30))),
+                    size=float(rng.choice((950.0, 1_000.0, 1_050.0))),
+                )
+            )
+
         for _ in range(int(rng.integers(0, 4))):
             records.append(_leg("EUR", "USD", 1.10 * exp(float(rng.normal(0, 0.003)))))
             records.append(_leg("CHF", "USD", 1.20 * exp(float(rng.normal(0, 0.003)))))
@@ -179,7 +198,7 @@ def test_every_print_is_valued_against_the_pairs_other_prints():
         )
 
     assert compared > 2_000
-    assert shifted > 0
+    assert shifted > 50
 
 
 def test_a_print_that_moves_the_anchor_changes_who_else_is_an_observation():
@@ -201,13 +220,14 @@ def test_a_print_that_moves_the_anchor_changes_who_else_is_an_observation():
 
 
 def test_a_lone_print_has_no_curve_of_other_prints():
-    only = _print("USDKRW", 1450.0, 30)
-    left = fx_vol.pair_curve([only], "USDKRW", DAY).without(only)
+    only = _print("EURUSD", 1.10, 5)
+    left = fx_vol.pair_curve([only], "EURUSD", DAY).without(only)
 
     assert left.candidate
     assert left.curve() == (None, None, 0)
     assert left.near_rates() == []
     assert _market([only], only) is None
+    assert fv.fx_market([only], [], fv.extract_fx_trade(only, DAY), DAY) is not None
 
 
 def test_a_record_that_is_not_a_candidate_leaves_the_curve_whole():
@@ -331,13 +351,14 @@ def test_the_spot_pool_of_a_usd_pair_has_no_cross():
     assert fx_vol.fx_spot([_leg("EUR", "USD", 1.10)], "EUR", "USD", DAY) == 1.10
 
 
-def test_the_spot_pool_leaves_out_a_print_below_the_notional_floor_untouched():
+def test_the_spot_pool_leaves_a_print_below_the_notional_floor_in_place():
     big = _leg("EUR", "USD", 1.10)
-    small = _leg("EUR", "USD", 1.20, n_base=500.0)
+    small = _leg("EUR", "USD", 1.10, n_base=500.0)
     pool = fx_vol.SpotPool([big, small], "EUR", "USD", DAY, 1_000.0)
 
     assert pool.spot() == pytest.approx(1.10)
     assert pool.spot(small) == pytest.approx(1.10)
+    assert pool.spot(big) is None
 
 
 def _priced(days, strike, vol):
@@ -522,3 +543,299 @@ def test_value_fx_trade_values_an_option_against_its_peers(
         0.11
     )
     assert fv.value_fx_trade(own, [own], [], DAY) is None
+
+
+def test_a_print_that_is_not_on_the_tape_is_valued_against_the_whole_tape():
+    twin = _print("USDKRW", 1470.0, 38, ident="theirs")
+    records = [
+        _print("USDKRW", 1455.0, 14, ident="a"),
+        twin,
+        _print("USDKRW", 1472.0, 90, ident="d"),
+    ]
+    outsider = _print("USDKRW", 1470.0, 38, ident="mine")
+    trade = fv.extract_fx_trade(outsider, DAY)
+
+    _same_market(
+        fv.fx_market(records, [], trade, DAY, record=outsider),
+        fv.fx_market(records, [], trade, DAY),
+    )
+    assert fv.fx_market(records, [], trade, DAY, record=twin)["forward"](
+        38 / 365.0
+    ) != pytest.approx(1470.0)
+
+
+def test_option_vol_of_an_option_that_is_not_on_the_tape_keeps_its_twin(
+    _vols_from_premiums,
+):
+    records = [_option_record(10), _option_record(20), _option_record(12)]
+    outsider = _option_record(20, **{"Dissemination Identifier": "elsewhere"})
+    trade = fv.extract_fx_trade(outsider, DAY)
+    market = _market_stub()
+    whole = fv.option_vol(records, trade, market, DAY)
+
+    assert fv.option_vol(records, trade, market, DAY, record=outsider) == whole
+    assert fv.option_vol(records, trade, market, DAY, record=records[1]) != whole
+
+
+def test_value_fx_trade_values_a_print_against_the_tape_without_it():
+    rng = np.random.default_rng(11)
+    compared = priced = 0
+
+    for _ in range(120):
+        records = _random_day(rng, str(rng.choice(["EURUSD", "USDKRW", "USDJPY"])))
+
+        for index, record in enumerate(records):
+            record["Dissemination Identifier"] = f"id{index}"
+
+        memo: dict = {}
+
+        for record in records:
+            rest = [r for r in records if r is not record]
+            valued = fv.value_fx_trade(record, records, [], DAY, memo=memo)
+
+            assert valued == fv.value_fx_trade(record, rest, [], DAY)
+            compared += 1
+            priced += valued is not None
+
+    assert compared > 800
+    assert priced > 300
+
+
+def test_the_spot_pool_keeps_a_print_whose_rate_it_does_not_hold():
+    pool = fx_vol.SpotPool(
+        [_leg("EUR", "USD", 1.10), _leg("EUR", "USD", 1.20), _leg("EUR", "USD", 1.40)],
+        "EUR",
+        "USD",
+        DAY,
+    )
+
+    assert pool.spot(_leg("EUR", "USD", 1.15)) == pytest.approx(1.20)
+    assert pool.spot(_leg("EUR", "USD", 0.50)) == pytest.approx(1.20)
+
+
+def test_a_print_below_the_floor_with_the_rate_of_a_held_print_leaves_it_alone():
+    held = _print("USDKRW", 1450.0, 30)
+    records = [held, _print("USDKRW", 1452.0, 60), _print("USDKRW", 1451.0, 38)]
+    small = _print("USDKRW", 1450.0, 30, size=500.0)
+    trade = fv.extract_fx_trade(small, DAY)
+
+    assert not fx_vol.pair_curve(records, "USDKRW", DAY).without(small).candidate
+    _same_market(
+        fv.fx_market([*records, small], [], trade, DAY, record=small),
+        fv.fx_market(records, [], trade, DAY),
+    )
+    assert (
+        fv.fx_market([*records, small], [], trade, DAY, record=small)["forward"](
+            30 / 365.0
+        )
+        == 1450.0
+    )
+
+
+def test_a_print_in_the_spot_pool_but_not_in_the_curve_is_left_out_of_the_pool():
+    records = [
+        _print("EURCHF", 0.91, 30),
+        _print("EURCHF", 0.92, 30),
+        _print("EURCHF", 0.93, 30),
+    ]
+    own = _print("EURCHF", 0.912728, 30, size=950.0)
+    trade = fv.extract_fx_trade(own, DAY)
+    tape = [*records, own]
+
+    assert not fx_vol.pair_curve(tape, "EURCHF", DAY).without(own).candidate
+    assert fv.fx_market(tape, [], trade, DAY, record=own)["spot"] == pytest.approx(0.92)
+    _same_market(
+        fv.fx_market(tape, [], trade, DAY, record=own),
+        fv.fx_market(records, [], trade, DAY),
+    )
+
+
+def test_the_spot_pool_and_the_shifted_curves_are_built_once_per_pair_and_day(
+    monkeypatch,
+):
+    import openbb_cftc.utils.fx as fx_module
+
+    pool_calls: list = []
+    anchor_calls: list = []
+    subset_calls: list = []
+    real_pool_rate = fx_vol._pool_rate
+    real_anchored = fx_module.anchored_observation
+    real_subset = fv.pair_records
+
+    def _pool_rate(*args, **kwargs):
+        pool_calls.append(1)
+
+        return real_pool_rate(*args, **kwargs)
+
+    def _anchored(*args, **kwargs):
+        anchor_calls.append(1)
+
+        return real_anchored(*args, **kwargs)
+
+    def _subset(*args, **kwargs):
+        subset_calls.append(1)
+
+        return real_subset(*args, **kwargs)
+
+    monkeypatch.setattr(fx_vol, "_pool_rate", _pool_rate)
+    monkeypatch.setattr(fx_module, "anchored_observation", _anchored)
+    monkeypatch.setattr(fv, "pair_records", _subset)
+    rng = np.random.default_rng(2)
+    records = [
+        _print("EURUSD", 1.10 * exp(float(rng.normal(0, 0.01))), 30, ident=f"id{i}")
+        for i in range(60)
+    ]
+    memo: dict = {}
+
+    for record in records:
+        assert _market(records, record, memo) is not None
+
+    assert len(pool_calls) < 5 * len(records)
+    assert len(anchor_calls) < 10 * len(records)
+    assert len(subset_calls) == 1
+
+
+def _vanilla(ident, strike, days, vol, call=True, notional=1_000_000.0):
+    from openbb_cftc.utils.fx_theory import garman_kohlhagen
+
+    rate = -log(0.98)
+    per_unit = garman_kohlhagen(1.10, strike, days / 365.0, rate, rate, vol, call)
+
+    return {
+        "Dissemination Identifier": ident,
+        "UPI FISN": f"NA/O Van {'Call' if call else 'Put'} EUR USD",
+        "UPI Underlier Name": "EUR USD",
+        "Asset Class": "FX",
+        "Action type": "NEWT",
+        "Event type": "TRAD",
+        "Execution Timestamp": f"{DAY.isoformat()}T10:00:00Z",
+        "Effective Date": _iso(0),
+        "Expiration Date": _iso(days),
+        "Notional currency-Leg 1": "EUR",
+        "Notional amount-Leg 1": f"{notional:.0f}",
+        "Notional currency-Leg 2": "USD",
+        "Notional amount-Leg 2": f"{notional * strike:.0f}",
+        "Strike Price": f"{strike}",
+        "Strike price currency/currency pair": "EUR/USD",
+        "Call currency": "EUR" if call else "USD",
+        "Call amount": f"{notional if call else notional * strike:.0f}",
+        "Put currency": "USD" if call else "EUR",
+        "Put amount": f"{notional * strike if call else notional:.0f}",
+        "Option Premium Amount": f"{per_unit * notional:.2f}",
+        "Option Premium Currency": "USD",
+        "Package indicator": "FALSE",
+        "Non-standardized term indicator": "FALSE",
+        "Cleared": "N",
+    }
+
+
+def _ndo(ident, strike, days, vol, call=True, notional=5_000_000.0):
+    from openbb_cftc.utils.fx_theory import garman_kohlhagen
+
+    rate = -log(0.98)
+    per_unit = garman_kohlhagen(96.0, strike, days / 365.0, rate, rate, vol, call)
+    usd, inr = f"{notional:.0f}", f"{notional * strike:.0f}"
+
+    return {
+        "Dissemination Identifier": ident,
+        "UPI FISN": f"NA/O NDO {'Call' if call else 'Put'} INR USD",
+        "UPI Underlier Name": "INR USD",
+        "Asset Class": "FX",
+        "Action type": "NEWT",
+        "Event type": "TRAD",
+        "Execution Timestamp": f"{DAY.isoformat()}T10:00:00Z",
+        "Effective Date": _iso(0),
+        "Expiration Date": _iso(days),
+        "Strike Price": f"{strike}",
+        "Strike price currency/currency pair": "USD/INR",
+        "Option Premium Amount": f"{per_unit * notional / 96.0:.4f}",
+        "Option Premium Currency": "USD",
+        "Notional currency-Leg 1": "USD",
+        "Notional amount-Leg 1": usd,
+        "Notional currency-Leg 2": "INR",
+        "Notional amount-Leg 2": inr,
+        "Call currency": "USD" if call else "INR",
+        "Call amount": usd if call else inr,
+        "Put currency": "INR" if call else "USD",
+        "Put amount": inr if call else usd,
+        "Package indicator": "FALSE",
+        "Non-standardized term indicator": "FALSE",
+        "Cleared": "N",
+    }
+
+
+def _option_day(rng, make, strikes, forwards):
+    options = [
+        make(
+            f"o{index}",
+            float(rng.choice(strikes)),
+            int(rng.choice((7, 14, 30, 38, 60, 90))),
+            float(rng.choice((0.07, 0.09, 0.11))),
+            bool(rng.integers(0, 2)),
+        )
+        for index in range(int(rng.integers(2, 14)))
+    ]
+
+    return [*forwards, *options]
+
+
+@pytest.mark.parametrize(
+    ("make", "key", "center", "strikes"),
+    [
+        (_vanilla, "EURUSD", 1.10, (1.05, 1.08, 1.10, 1.12, 1.15)),
+        (_ndo, "USDINR", 96.0, (92.0, 94.0, 96.0, 98.0, 100.0)),
+    ],
+)
+def test_an_option_is_valued_against_the_pairs_other_options(
+    make, key, center, strikes
+):
+    rng = np.random.default_rng(31)
+    compared = priced = 0
+
+    for _ in range(40):
+        forwards = [_print(key, center, days) for days in (5, 30, 60)]
+        records = _option_day(rng, make, strikes, forwards)
+
+        for record in records[3:]:
+            rest = [r for r in records if r is not record]
+            valued = fv.value_fx_trade(record, records, [], DAY)
+
+            assert valued == fv.value_fx_trade(record, rest, [], DAY)
+            compared += 1
+            priced += valued is not None
+
+    assert compared > 150
+    assert priced > 100
+
+
+def test_twin_option_points_are_left_out_one_at_a_time():
+    own = _priced(38, 1.1000, 0.10)
+    twin = _priced(38, 1.1000, 0.10)
+    surface = _surface([own, twin, _priced(38, 1.1000, 0.30)])
+
+    assert surface.vol(38, 1.1000) == pytest.approx(0.10)
+    assert surface.vol(38, 1.1000, own) == pytest.approx(0.20)
+
+
+def test_the_surface_reads_the_expiry_bucket_before_the_nearest_expiry():
+    surface = _surface([_priced(25, 1.0800, 0.10), _priced(44, 1.1200, 0.30)])
+
+    assert surface.vol(38, 1.1000) == pytest.approx(0.20)
+
+
+def test_an_option_priced_alone_in_its_bucket_reads_the_nearest_expiry():
+    own = _priced(38, 1.1000, 0.10)
+    surface = _surface([own, _priced(200, 1.1000, 0.30)])
+
+    assert surface.vol(38, 1.1000, own) == pytest.approx(0.30)
+
+
+def test_the_observation_anchor_is_the_median_of_the_candidates():
+    records = [
+        _print("USDKRW", rate, 3) for rate in (1450.0, 1451.0, 1452.0, 1453.0, 3000.0)
+    ]
+    observations = extract_fx_observations(records, "USDKRW", DAY, 1_000.0)
+
+    assert sorted(o["rate"] for o in observations) == pytest.approx(
+        [1450.0, 1451.0, 1452.0, 1453.0]
+    )
