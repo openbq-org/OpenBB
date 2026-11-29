@@ -206,6 +206,32 @@ def test_fx_implied_vol_walks_back_to_a_day_with_spot(monkeypatch, slice_records
     assert report_date == "2026-07-15"
 
 
+def test_fx_implied_vol_walks_back_past_a_day_without_options(
+    monkeypatch, slice_records
+):
+    forwards_only = [_forward(1, 1.10), _forward(2, 1.101)]
+
+    async def _dates(asset_class):
+        return ["2026-07-15", "2026-07-16"]
+
+    async def _slice(asset_class, report_date, use_cache=True):
+        if asset_class == "rates":
+            return slice_records
+        if report_date == "2026-07-16":
+            return forwards_only
+        return _forex_dataset()
+
+    monkeypatch.setattr("openbb_cftc.utils.dtcc.get_available_dates", _dates)
+    monkeypatch.setattr("openbb_cftc.utils.dtcc.get_slice", _slice)
+
+    _, _, report_date, _ = asyncio.run(
+        CftcFxImpliedVolFetcher.aextract_data(
+            CftcFxImpliedVolQueryParams(pair="EURUSD"), None
+        )
+    )
+    assert report_date == "2026-07-15"
+
+
 def test_fx_forward_points_theoretical(fx_records, slice_records):
     query = CftcFxForwardPointsQueryParams(pair="EURUSD", source="slice")
     result = CftcFxForwardPointsFetcher.transform_data(
