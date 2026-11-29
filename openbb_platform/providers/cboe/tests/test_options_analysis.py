@@ -75,6 +75,19 @@ class TestDataHandler:
         ):
             asyncio.run(data_handler.load_symbol("NOPE"))
 
+    def test_load_symbol_passes_a_refused_request_through(self):
+        """Cboe refusing the request is not reported as a symbol without options."""
+        from openbb_core.provider.utils.errors import UnauthorizedError
+
+        with (
+            patch(
+                "openbb_cboe.models.options_chains.CboeOptionsChainsFetcher.fetch_data",
+                new=AsyncMock(side_effect=UnauthorizedError("Cboe refused")),
+            ),
+            pytest.raises(UnauthorizedError, match="Cboe refused"),
+        ):
+            asyncio.run(data_handler.load_symbol("SPY"))
+
     def test_load_symbol_rejects_empty_chain(self):
         """A chain with no expirations is treated as unavailable."""
         empty = type("Empty", (), {"expirations": []})()

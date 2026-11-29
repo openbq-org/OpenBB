@@ -180,10 +180,10 @@ class EiaShortTermEnergyOutlookFetcher(
         async def get_one(url):
             """Response callback function."""
             res = await amake_request(url, response_callback=response_callback)
-            data = res.get("response", {}).get("data", [])  # ty: ignore[unresolved-attribute]
+            data = res.get("response", {}).get("data", [])  # ty: ignore[missing-union-attribute]
             if not data:
                 series_id = (
-                    res.get("request", {})  # ty: ignore[unresolved-attribute]
+                    res.get("request", {})  # ty: ignore[missing-union-attribute]
                     .get("params", {})
                     .get("facets", {})
                     .get("seriesId", [])
@@ -192,19 +192,19 @@ class EiaShortTermEnergyOutlookFetcher(
                 messages.append(f"No data returned for {series_id or masked_url}")
             if data:
                 results.extend(data)
-            response_total = int(res.get("response", {}).get("total", 0))  # ty: ignore[unresolved-attribute]
+            response_total = int(res.get("response", {}).get("total", 0))  # ty: ignore[missing-union-attribute]
             n_results = len(data)
             if response_total > 5000 and n_results == 5000:
                 offset = 5000
                 url = url.replace("&offset=0", f"&offset={offset}")
                 while n_results < response_total:
                     additional_response = await amake_request(url)
-                    additional_data = additional_response.get(  # ty: ignore[unresolved-attribute]
+                    additional_data = additional_response.get(  # ty: ignore[missing-union-attribute]
                         "response", {}
                     ).get("data", [])
                     if not additional_data:
                         series_id = (
-                            res.get("request", {})  # ty: ignore[unresolved-attribute]
+                            res.get("request", {})  # ty: ignore[missing-union-attribute]
                             .get("params", {})
                             .get("facets", {})
                             .get("seriesId", [])

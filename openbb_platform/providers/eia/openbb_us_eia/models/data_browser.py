@@ -121,7 +121,7 @@ class EiaDataBrowserFetcher(
             f"{API_BASE}/{query.route}?api_key={api_key}",
             response_callback=response_callback,
         )
-        node = metadata.get("response", {})  # ty: ignore[unresolved-attribute]
+        node = metadata.get("response", {})  # ty: ignore[missing-union-attribute]
         if node.get("routes"):
             children = ", ".join(child["id"] for child in node["routes"])
             raise OpenBBError(

@@ -88,8 +88,8 @@ import-not-found = "warn"
 include = ["openbb_cboe/models/**"]
 
 [tool.ty.overrides.rules]
-invalid-attribute-override = "ignore"
-invalid-mutable-override = "ignore"
+incompatible-attribute-override = "ignore"
+incompatible-mutable-override = "ignore"
 
 [tool.coverage.report]
 exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]

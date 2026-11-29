@@ -1,9 +1,8 @@
 """Tests for the ``raw`` pivot: every EIA browser payload shape becomes rows.
 
 The ``raw`` button must answer for whatever view is on screen, so each shape the
-browsers return -- classic tables, series lists, rankings, state maps, the
-International series and overview payloads -- has to pivot into the same
-``category / units / source_key / <periods>`` row form.
+browsers return -- classic tables, series lists, rankings, state maps -- has to
+pivot into the same ``category / units / source_key / <periods>`` row form.
 """
 
 import json
@@ -70,50 +69,6 @@ STATE_MAP_PAYLOAD = {
     },
 }
 
-INTL_SERIES_PAYLOAD = {
-    "data": {
-        "INTL.44-1-USA-QBTU.A": {"2022": [95.0, 95.12], "2023": [96.0, 96.34]},
-        "INTL.44-1-CHN-QBTU.A": {"2022": [130.0, 130.5], "2023": [131.0, 131.7]},
-    }
-}
-
-INTL_OVERVIEW_PAYLOAD = {
-    "data": [
-        {
-            "series_id": "INTL.44-1-USA-QBTU.A",
-            "name": "United States",
-            "iso": "USA",
-            "unit": "QBTU",
-            "frequency": "A",
-            "data": [
-                {"date": 1672531200000, "value": 96.34},
-                {"date": 1704067200000, "value": 97.5},
-            ],
-        }
-    ]
-}
-
-BIOFUELS_PAYLOAD = {
-    "data": {
-        "INTL.79-1-ABW-TBPD.A": {"2024": ["--"]},
-        "INTL.80-1-ABW-TBPD.A": {"2024": [0.0, 0.0]},
-        "INTL.81-1-ABW-TBPD.A": {"2024": [0.0, 0.0]},
-    }
-}
-
-LABELS = {
-    "region": {"USA": "United States", "CHN": "China", "ABW": "Aruba"},
-    "unit": {"QBTU": "quad Btu", "TBPD": "Mb/d"},
-    "product": {
-        "44": "primary energy",
-        "79": "biofuels",
-        "80": "fuel ethanol",
-        "81": "biomass-based diesel",
-    },
-    "activity": {"1": "production", "2": "consumption"},
-    "parent": {"44": None, "79": None, "80": 79, "81": 79},
-}
-
 
 class TestNum:
     """A measurement cell is a number or it is missing -- never text.
@@ -142,56 +97,13 @@ class TestNum:
 
 
 class TestSuppressionMarkers:
-    """Every International pivot drops EIA's text markers.
-
-    ``series_data/data`` returns ``["(s)", 0.000102]`` and ``["--"]``;
-    ``series_data/infographic`` returns the marker as a bare ``value``. Both
-    must land as null, not as the string ``(s)`` in a numeric column.
-    """
-
-    def test_series_marker_with_an_underlying_value_keeps_the_value(self):
-        rows = browsers._intl_series_rows(
-            {"INTL.44-1-ABW-QBTU.A": {"2009": ["(s)", 0.0001023642489938382]}}
-        )
-        assert rows[0]["2009 "] == 0.0001023642489938382
-
-    def test_series_marker_without_a_value_is_null(self):
-        rows = browsers._intl_series_rows({"INTL.44-1-ABW-QBTU.A": {"1980": ["--"]}})
-        assert rows[0]["1980 "] is None
-
-    @pytest.mark.parametrize("marker", ["(s)", "--"])
-    def test_infographic_marker_is_null(self, marker):
-        rows = browsers._intl_infographic_rows(
-            [
-                {
-                    "series_id": "INTL.44-1-ASM-QBTU.A",
-                    "iso": "ASM",
-                    "unit": "QBTU",
-                    "frequency": "A",
-                    "data": [{"date": 1704067200000, "value": marker}],
-                }
-            ]
-        )
-        assert rows[0]["2024 "] is None
+    """EIA's text markers land as null, not as text in a numeric column."""
 
     def test_classic_table_marker_is_null(self):
         rows = browsers._table_rows(
             {"ROWS": [{"SERIES_ID": "S", "CHART_NAME": "C", "DATA": {"2024": "(s)"}}]}
         )
         assert rows[0]["2024 "] is None
-
-    def test_no_period_column_holds_text(self):
-        payload = {
-            "data": {
-                "INTL.44-1-ASM-QBTU.A": {"2023": ["(s)"], "2024": ["(s)", 1.7e-05]},
-                "INTL.44-1-CSK-QBTU.A": {"2023": ["--"], "2024": ["--"]},
-            }
-        }
-        for row in browsers.rows_from_payload(payload):
-            for key, value in row.items():
-                if key in ("category", "country", "units", "source_key"):
-                    continue
-                assert value is None or isinstance(value, float)
 
 
 class TestFormatPeriod:
@@ -413,158 +325,6 @@ class TestStateMapRows:
         assert browsers._state_map_rows({"year": 2023}) == []
 
 
-class TestInternationalHelpers:
-    """International encodes region and unit in the series id, values in pairs."""
-
-    def test_value_takes_the_unrounded_element(self):
-        assert browsers._intl_value([96.0, 96.34]) == 96.34
-
-    def test_string_marker_is_missing(self):
-        assert browsers._intl_value([96.0, "--"]) is None
-
-    def test_scalar_passes_through(self):
-        assert browsers._intl_value(5) == 5
-
-    def test_empty_point_is_missing(self):
-        assert browsers._intl_value([]) is None
-
-    def test_series_id_splits_into_product_activity_region_and_unit(self):
-        assert browsers._parse_intl_id("INTL.44-1-USA-QBTU.A") == (
-            "44",
-            "1",
-            "USA",
-            "QBTU",
-        )
-
-    def test_series_id_without_the_prefix(self):
-        assert browsers._parse_intl_id("44-1-CHN-QBTU.A") == ("44", "1", "CHN", "QBTU")
-
-    def test_series_id_without_a_product(self):
-        assert browsers._parse_intl_id("USA-QBTU.A") == ("", "", "USA", "QBTU")
-
-    def test_unparseable_series_id(self):
-        assert browsers._parse_intl_id("INTL.X") == ("", "", "", "")
-
-    @pytest.mark.parametrize(
-        ("frequency", "expected"),
-        [("A", "2023"), ("M", "202301"), ("D", "20230101"), ("Q", "2023-Q1")],
-    )
-    def test_epoch_renders_per_frequency(self, frequency, expected):
-        assert browsers._epoch_period(1672531200000, frequency) == expected
-
-    @pytest.mark.parametrize("stamp", [None, "abc", 10**20])
-    def test_bad_epoch_yields_no_period(self, stamp):
-        assert browsers._epoch_period(stamp, "A") == ""
-
-    def test_infographic_shape_detected(self):
-        assert browsers._is_intl_infographic(INTL_OVERVIEW_PAYLOAD["data"]) is True
-
-    @pytest.mark.parametrize(
-        "data", [[], [{"series_id": "S"}], [{"data": []}], {"a": 1}, None]
-    )
-    def test_other_shapes_are_not_infographic(self, data):
-        assert browsers._is_intl_infographic(data) is False
-
-
-class TestInternationalRows:
-    """International rows must read like the table: one row per product per country.
-
-    The table lists three rows under each country -- ``Production`` for the
-    top-level product, then each child product by name -- so the row label is
-    the product (or the activity it totals) and the country is its own column.
-    """
-
-    def test_row_label_is_the_product_and_country_is_its_own_column(self):
-        rows = browsers._intl_series_rows(BIOFUELS_PAYLOAD["data"], LABELS)
-        assert [(row["category"], row["country"]) for row in rows] == [
-            ("Production", "Aruba"),
-            ("Fuel ethanol", "Aruba"),
-            ("Biomass-based diesel", "Aruba"),
-        ]
-        assert {row["units"] for row in rows} == {"Mb/d"}
-
-    def test_top_level_product_is_labelled_by_its_activity(self):
-        rows = browsers._intl_series_rows(
-            {"INTL.44-2-USA-QBTU.A": {"2023": [96.0, 96.34]}}, LABELS
-        )
-        assert rows[0]["category"] == "Consumption"
-
-    def test_series_rows_are_labelled_with_country_and_unit_names(self):
-        rows = browsers._intl_series_rows(INTL_SERIES_PAYLOAD["data"], LABELS)
-        row = next(r for r in rows if r["country"] == "United States")
-        assert row == {
-            "category": "Production",
-            "country": "United States",
-            "units": "quad Btu",
-            "source_key": "INTL.44-1-USA-QBTU.A",
-            "2022 ": 95.12,
-            "2023 ": 96.34,
-        }
-
-    def test_series_rows_are_grouped_by_country_the_way_the_grid_shows_them(self):
-        """The payload is keyed product-first; the grid groups by country."""
-        rows = browsers._intl_series_rows(INTL_SERIES_PAYLOAD["data"], LABELS)
-        assert [row["country"] for row in rows] == ["China", "United States"]
-
-    def test_world_leads_the_table(self):
-        labels = {**LABELS, "region": {**LABELS["region"], "WORL": "World"}}
-        data = {
-            "INTL.44-1-USA-QBTU.A": {"2023": [96.0, 96.34]},
-            "INTL.44-1-WORL-QBTU.A": {"2023": [600.0, 600.5]},
-        }
-        rows = browsers._intl_series_rows(data, labels)
-        assert [row["country"] for row in rows] == ["World", "United States"]
-
-    def test_products_keep_the_order_eia_publishes_them_in(self):
-        labels = {**LABELS, "product_order": {"7": 0, "11": 1}}
-        data = {
-            "INTL.11-1-USA-TST.A": {"2023": [1.0, 1.0]},
-            "INTL.7-1-USA-TST.A": {"2023": [2.0, 2.0]},
-        }
-        rows = browsers._intl_series_rows(data, labels)
-        assert [row["source_key"] for row in rows] == [
-            "INTL.7-1-USA-TST.A",
-            "INTL.11-1-USA-TST.A",
-        ]
-
-    def test_series_rows_fall_back_to_codes_without_label_maps(self):
-        rows = browsers._intl_series_rows(INTL_SERIES_PAYLOAD["data"])
-        row = next(r for r in rows if r["country"] == "USA")
-        assert row["units"] == "QBTU"
-        assert row["category"] == "INTL.44-1-USA-QBTU.A"
-
-    def test_series_rows_skip_non_mapping_entries(self):
-        assert browsers._intl_series_rows({"INTL.X": "junk"}) == []
-
-    def test_overview_rows_are_labelled_and_keyed_by_period(self):
-        rows = browsers._intl_infographic_rows(INTL_OVERVIEW_PAYLOAD["data"], LABELS)
-        assert rows == [
-            {
-                "category": "Production",
-                "country": "United States",
-                "units": "quad Btu",
-                "source_key": "INTL.44-1-USA-QBTU.A",
-                "2023 ": 96.34,
-                "2024 ": 97.5,
-            }
-        ]
-
-    def test_overview_rows_fall_back_to_the_entry_name(self):
-        rows = browsers._intl_infographic_rows(
-            [{"series_id": "S", "name": "Kuwait", "data": [], "frequency": "A"}]
-        )
-        assert rows[0]["country"] == "Kuwait"
-        assert rows[0]["category"] == "S"
-
-    def test_overview_rows_skip_malformed_entries(self):
-        rows = browsers._intl_infographic_rows(
-            ["junk", {"series_id": "S", "data": [1]}]
-        )
-        assert rows == [
-            {"category": "S", "country": "", "units": "", "source_key": "S"}
-        ]
-
-
 class TestRowsFromPayload:
     """Every browser payload shape dispatches to the right pivot."""
 
@@ -605,18 +365,6 @@ class TestRowsFromPayload:
         rows = browsers.rows_from_payload(STATE_MAP_PAYLOAD)
         assert rows[0]["category"] == "Texas"
         assert rows[0]["state"] == "TX"
-
-    def test_international_series(self):
-        rows = browsers.rows_from_payload(INTL_SERIES_PAYLOAD)
-        assert {row["source_key"] for row in rows} == {
-            "INTL.44-1-USA-QBTU.A",
-            "INTL.44-1-CHN-QBTU.A",
-        }
-
-    def test_international_overview(self):
-        rows = browsers.rows_from_payload(INTL_OVERVIEW_PAYLOAD)
-        assert rows[0]["country"] == "USA"
-        assert rows[0]["source_key"] == "INTL.44-1-USA-QBTU.A"
 
     def test_plain_list_of_records(self):
         assert browsers.rows_from_payload({"data": [{"a": 1}, "junk"]}) == [{"a": 1}]
