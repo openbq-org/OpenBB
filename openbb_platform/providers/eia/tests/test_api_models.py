@@ -20,6 +20,8 @@ API_MODELS = {
     and name.startswith("Eia")
 }
 
+FILE_BACKED_GROUPS = {"international"}
+
 COAL_EXPORTS = DATASET_FETCHERS["EiaCoalExportsImportsQuantityPrice"]
 COAL_PRICE_BY_RANK = DATASET_FETCHERS["EiaCoalPriceByRank"]
 GRID_DEMAND = DATASET_FETCHERS["EiaElectricityGridDemand"]
@@ -67,7 +69,7 @@ class TestModelRegistration:
         groups = {
             fetcher.query_params_type.__group__ for fetcher in API_MODELS.values()
         }
-        assert groups == set(catalog.load_catalog())
+        assert groups == set(catalog.load_catalog()) - FILE_BACKED_GROUPS
 
     @pytest.mark.parametrize("name", sorted(API_MODELS))
     def test_generics_resolve(self, name):

@@ -134,7 +134,7 @@ def _build_mcp_server() -> Any:
         ----------
         browser : str
             One of: electricity, coal, total_energy, steo, aeo,
-            international, petroleum_imports, natural_gas_query, states, maps.
+            petroleum_imports, natural_gas_query, states, maps.
 
         Returns
         -------
@@ -379,7 +379,7 @@ async def mcp_reverse_proxy(
         try:
             async for chunk in upstream.content.iter_any():
                 yield chunk
-        except (asyncio.CancelledError, asyncio.TimeoutError, aiohttp.ClientError):
+        except (TimeoutError, asyncio.CancelledError, aiohttp.ClientError):
             return
         finally:
             upstream.release()

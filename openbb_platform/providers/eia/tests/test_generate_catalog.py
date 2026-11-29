@@ -210,6 +210,21 @@ class TestFacetQueryField:
         assert "Only applies to frequency" not in source
 
 
+class TestIsFilter:
+    """Only facets that narrow a request become query fields."""
+
+    def test_non_filter_facet_is_not_a_field(self):
+        facet = {"filterable": False, "choices": [{"value": "A"}, {"value": "B"}]}
+        assert generate_catalog._is_filter(facet) is False
+
+    def test_single_fixed_value_is_not_a_field(self):
+        assert generate_catalog._is_filter({"choices": [{"value": "A"}]}) is False
+
+    def test_several_choices_are_a_field(self):
+        facet = {"choices": [{"value": "A"}, {"value": "B"}]}
+        assert generate_catalog._is_filter(facet) is True
+
+
 class TestRenderDatasetModule:
     """Complete model module rendering."""
 
