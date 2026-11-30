@@ -73,6 +73,7 @@ def _load_country_data() -> dict[str, CountryData]:
 
         name_lower = country["name"].lower()
         lookup[name_lower] = country
+        lookup[name_lower.replace("-", " ")] = country
         lookup[country["name"]] = country
 
         ascii_lower = _strip_accents(name_lower)
@@ -82,7 +83,12 @@ def _load_country_data() -> dict[str, CountryData]:
         for alias in _COMMON_ALIASES.get(country["alpha_2"], []):
             lookup[alias] = country
 
-        snake_name = name_lower.replace(" ", "_").replace(",", "").replace("'", "")
+        snake_name = (
+            name_lower.replace(" ", "_")
+            .replace("-", "_")
+            .replace(",", "")
+            .replace("'", "")
+        )
         lookup[snake_name] = country
         ascii_snake = _strip_accents(snake_name)
         if ascii_snake != snake_name:

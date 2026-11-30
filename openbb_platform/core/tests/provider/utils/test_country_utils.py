@@ -3,13 +3,12 @@
 from unittest.mock import mock_open, patch
 
 import pytest
-from pydantic import BaseModel, ValidationError
-
 from openbb_core.provider.utils.country_utils import (
     Country,
     CountryParam,
     _load_country_data,
 )
+from pydantic import BaseModel, ValidationError
 
 
 class CountryTestModel(BaseModel):
@@ -240,3 +239,16 @@ def test_lookup_country_original_case_branch(monkeypatch):
     )
     out = Country._lookup_country("MixedCaseCountry")
     assert out["alpha_2"] == "MC"
+
+
+@pytest.mark.parametrize(
+    "input_name, expected_alpha2",
+    [
+        ("guinea_bissau", "GW"),
+        ("timor_leste", "TL"),
+        ("GUINEA_BISSAU", "GW"),
+    ],
+)
+def test_hyphenated_name_snake_case(input_name, expected_alpha2):
+    """Snake case of a hyphenated country name should resolve."""
+    assert Country(input_name).alpha_2 == expected_alpha2
