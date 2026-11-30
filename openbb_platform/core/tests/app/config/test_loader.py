@@ -265,6 +265,28 @@ def test_load_config_pyproject_section_value_not_a_dict(tmp_path, monkeypatch):
     assert out == {}
 
 
+def test_load_config_pyproject_falls_back_to_ancestor_with_section(
+    tmp_path, monkeypatch
+):
+    """A nearer pyproject without [tool.openbb] must not hide an ancestor section."""
+    from openbb_core.app.config.loader import load_config
+
+    (tmp_path / "pyproject.toml").write_text("[tool.openbb]\ndebug_mode = true\n")
+    child = tmp_path / "child"
+    child.mkdir()
+    (child / "pyproject.toml").write_text('[tool.poetry]\nname = "child"\n')
+    monkeypatch.chdir(child)
+    monkeypatch.setattr(
+        "openbb_core.app.config.loader.USER_OPENBB_DIR",
+        tmp_path / "no_user_dir",
+    )
+    monkeypatch.delenv("OPENBB_CONFIG", raising=False)
+
+    out = load_config()
+
+    assert out == {"debug_mode": True}
+
+
 # ---------------------------------------------------------------------------
 # apply_config_to_services
 # ---------------------------------------------------------------------------

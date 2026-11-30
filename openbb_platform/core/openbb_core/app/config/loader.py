@@ -141,16 +141,17 @@ def _find_pyproject_section(start: Path | None = None) -> dict[str, Any]:
     Walks up from ``start`` (or CWD) and returns the section dict, or
     ``{}`` when no matching pyproject is found.
     """
-    py = _find_first(start, (PYPROJECT_NAME,))
-    if py is None:
-        return {}
-    data = _read_toml(py)
-    node: Any = data
-    for key in PYPROJECT_TABLE:
-        if not isinstance(node, dict) or key not in node:
-            return {}
-        node = node[key]
-    return node if isinstance(node, dict) else {}
+    for parent in _walk_up(start):
+        data = _read_toml(parent / PYPROJECT_NAME)
+        node: Any = data
+        for key in PYPROJECT_TABLE:
+            if not isinstance(node, dict) or key not in node:
+                node = None
+                break
+            node = node[key]
+        if isinstance(node, dict):
+            return node
+    return {}
 
 
 def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> None:
