@@ -265,6 +265,26 @@ def test_load_config_pyproject_section_value_not_a_dict(tmp_path, monkeypatch):
     assert out == {}
 
 
+def test_load_config_walks_past_pyproject_without_tool_openbb(tmp_path, monkeypatch):
+    from openbb_core.app.config.loader import load_config
+
+    child = tmp_path / "child"
+    child.mkdir()
+    (child / "pyproject.toml").write_text('[tool.poetry]\nname = "child"\n')
+    (tmp_path / "pyproject.toml").write_text(
+        "[tool.openbb.system]\ndebug_mode = true\n"
+    )
+    monkeypatch.chdir(child)
+    monkeypatch.setattr(
+        "openbb_core.app.config.loader.USER_OPENBB_DIR",
+        tmp_path / "no_user_dir",
+    )
+    monkeypatch.delenv("OPENBB_CONFIG", raising=False)
+
+    out = load_config()
+    assert out["system"]["debug_mode"] is True
+
+
 # ---------------------------------------------------------------------------
 # apply_config_to_services
 # ---------------------------------------------------------------------------
