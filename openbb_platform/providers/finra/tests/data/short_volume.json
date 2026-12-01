@@ -1,0 +1,31 @@
+[
+ {
+  "method": "POST",
+  "url": "https://api.finra.org/data/group/otcMarket/name/regShoDaily",
+  "params": null,
+  "json": {
+   "fields": [
+    "tradeReportDate",
+    "securitiesInformationProcessorSymbolIdentifier",
+    "marketCode",
+    "shortParQuantity",
+    "shortExemptParQuantity",
+    "totalParQuantity"
+   ],
+   "domainFilters": [
+    {
+     "fieldName": "securitiesInformationProcessorSymbolIdentifier",
+     "values": [
+      "AAPL",
+      "BRKB"
+     ]
+    }
+   ],
+   "offset": 0,
+   "limit": 5000
+  },
+  "status": 200,
+  "headers": {},
+  "text": "[{\"tradeReportDate\":\"2026-01-06\",\"securitiesInformationProcessorSymbolIdentifier\":\"AAPL\",\"marketCode\":\"B\",\"shortParQuantity\":69397,\"shortExemptParQuantity\":20,\"totalParQuantity\":154130},{\"tradeReportDate\":\"2026-01-06\",\"securitiesInformationProcessorSymbolIdentifier\":\"AAPL\",\"marketCode\":\"Q\",\"shortParQuantity\":4891733,\"shortExemptParQuantity\":85087,\"totalParQuantity\":17699980},{\"tradeReportDate\":\"2026-01-05\",\"securitiesInformationProcessorSymbolIdentifier\":\"AAPL\",\"marketCode\":\"N\",\"shortParQuantity\":85255,\"shortExemptParQuantity\":0,\"totalParQuantity\":429021},{\"tradeReportDate\":\"2026-01-05\",\"securitiesInformationProcessorSymbolIdentifier\":\"BRKB\",\"marketCode\":\"Q\",\"shortParQuantity\":456,\"shortExemptParQuantity\":0,\"totalParQuantity\":789},{\"tradeReportDate\":\"2026-01-06\",\"securitiesInformationProcessorSymbolIdentifier\":\"BRKB\",\"marketCode\":\"N\",\"shortParQuantity\":123,\"shortExemptParQuantity\":4,\"totalParQuantity\":456}]"
+ }
+]

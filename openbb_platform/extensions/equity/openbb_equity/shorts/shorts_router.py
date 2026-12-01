@@ -37,7 +37,7 @@ async def short_volume(
     standard_params: StandardParams,
     extra_params: ExtraParams,
 ) -> OBBject:
-    """Get reported Fail-to-deliver (FTD) data."""
+    """Get reported short sale volume data."""
     return await OBBject.from_query(Query(**locals()))
 
 
