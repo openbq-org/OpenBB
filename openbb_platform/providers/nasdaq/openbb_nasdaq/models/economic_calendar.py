@@ -119,22 +119,31 @@ class NasdaqEconomicCalendarFetcher(
     ) -> list[dict]:
         """Return the raw data from the Nasdaq endpoint."""
         import asyncio
+        from datetime import timedelta
 
         from openbb_nasdaq.utils.helpers import date_range, get_nasdaq_data
 
         data: list[dict] = []
+        # The endpoint answers a request for date X with the releases of X - 1,
+        # so each weekday's releases are requested under the following day
+        # (Friday's under Saturday) and the rows are stamped with the release day.
         dates = [
-            date.strftime("%Y-%m-%d")
+            (
+                date.strftime("%Y-%m-%d"),
+                (date + timedelta(days=1)).strftime("%Y-%m-%d"),
+            )
             for date in date_range(query.start_date, query.end_date)
             if date.weekday() < 5  # Exclude weekends
         ]
 
-        async def get_calendar_data(date: str):
-            """Get the calendar data for a single date."""
+        async def get_calendar_data(date: str, request_date: str):
+            """Get the calendar data for a single release date."""
             response: list = []
 
             try:
-                payload = await get_nasdaq_data(f"calendar/economicevents?date={date}")
+                payload = await get_nasdaq_data(
+                    f"calendar/economicevents?date={request_date}"
+                )
             except OpenBBError:
                 if not data:
                     raise
@@ -159,7 +168,9 @@ class NasdaqEconomicCalendarFetcher(
                 ]
                 data.extend(response)
 
-        await asyncio.gather(*[get_calendar_data(date) for date in dates])
+        await asyncio.gather(
+            *[get_calendar_data(date, request_date) for date, request_date in dates]
+        )
 
         if not data:
             raise OpenBBError(
