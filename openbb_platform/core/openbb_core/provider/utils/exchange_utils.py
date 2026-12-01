@@ -153,6 +153,9 @@ class Exchange(str):
         """
         val = str(value).strip()
 
+        if val.lower() in _EXCHANGE_LOOKUP:
+            return _EXCHANGE_LOOKUP[val.lower()]
+
         # Convert lower_snake_case to lookup key
         if "_" in val:
             val = val.replace("_", " ")
