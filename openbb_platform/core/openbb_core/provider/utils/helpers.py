@@ -3,7 +3,7 @@
 import asyncio
 import os
 from collections.abc import Awaitable, Callable
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from difflib import SequenceMatcher
 from functools import partial
 from inspect import iscoroutinefunction
@@ -646,5 +646,9 @@ def filter_by_dates(
 def safe_fromtimestamp(timestamp: float | int, tz: timezone | None = None) -> datetime:
     """datetime.fromtimestamp alternative which supports negative timestamps on Windows platform."""
     if os.name == "nt" and timestamp < 0:
-        return datetime(1970, 1, 1, tzinfo=tz) + timedelta(seconds=timestamp)
+        if tz is None:
+            return datetime(1970, 1, 1) + timedelta(seconds=timestamp)
+        return (
+            datetime(1970, 1, 1, tzinfo=UTC) + timedelta(seconds=timestamp)
+        ).astimezone(tz)
     return datetime.fromtimestamp(timestamp, tz)
