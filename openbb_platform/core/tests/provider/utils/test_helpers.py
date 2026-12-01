@@ -174,6 +174,16 @@ def test_safe_fromtimestamp_windows_negative_branch(monkeypatch):
     assert out.year == 1969
 
 
+def test_safe_fromtimestamp_windows_negative_non_utc_tz(monkeypatch):
+    from openbb_core.provider.utils import helpers
+
+    tz = dt.timezone(dt.timedelta(hours=-5))
+    monkeypatch.setattr(helpers, "os", type("FakeOs", (), {"name": "nt"}))
+    out = helpers.safe_fromtimestamp(-3600, tz=tz)
+    assert out == dt.datetime(1969, 12, 31, 18, 0, tzinfo=tz)
+    assert out.timestamp() == -3600
+
+
 def test_safe_fromtimestamp_windows_non_negative_uses_datetime_fromtimestamp(
     monkeypatch,
 ):
