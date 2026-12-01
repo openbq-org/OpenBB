@@ -130,6 +130,54 @@ def test_ttm_pop_invokes_pct_change():
     assert rows
 
 
+@pytest.mark.parametrize(
+    ("period", "transform", "frequency"),
+    [("FY", "% YoY", "yoy"), ("Q", "% YoY", "yoy_quarterly"), ("Q", "% PoP", "pop")],
+)
+@pytest.mark.parametrize("transpose", [True, False])
+def test_growth_values_display_as_percentage_points(
+    period, transform, frequency, transpose
+):
+    fiscal_period = "FY" if period == "FY" else "Q4"
+    records = [
+        {
+            **_records()[0],
+            "frequency": frequency,
+            "fiscal_period": fiscal_period,
+            "value": 0.2,
+        }
+    ]
+    rows = _run(
+        records=records, period=period, transform=transform, transpose=transpose
+    )
+    if transpose:
+        assert rows[0][f"{fiscal_period} 2024-12-31"] == 20
+    else:
+        assert rows[0]["Total Assets"] == 20
+
+
+def test_ttm_pop_preserves_percentage_points():
+    records = [
+        {
+            **r,
+            "fiscal_period": "TTM",
+            "calendar_year": r["fiscal_year"],
+            "calendar_period": "Q4",
+            "parent": None,
+            "sequence": 1,
+            "factor": "+",
+            "balance": "debit",
+            "period_type": "instant",
+            "frequency": "ttm",
+            "value": value,
+        }
+        for r, value in zip(_records()[:2], [120.0, 100.0])
+    ]
+    rows = _run(records=records, period="TTM", transform="% PoP")
+    assert rows[0]["TTM 2024-12-31"] == 20
+    assert rows[0]["provenance"].endswith("20.00%")
+
+
 def test_invalid_combo_falls_back_to_base_period():
     rows = _run(period="FY", transform="% PoP")
     assert {r["Line Item"] for r in rows} == {"Total Assets", "Total Liabilities"}

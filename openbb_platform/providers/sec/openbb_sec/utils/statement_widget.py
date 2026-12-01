@@ -87,7 +87,12 @@ async def get_statement_widget_rows(
         date = record["period_ending"]
         label = f"{record.get('fiscal_period') or ''} {date}".strip()
         tag = record["tag"]
-        periods.setdefault(date, {"label": label})[tag] = record["value"]
+        value = record["value"]
+        # The widget displays percentages as percentage points, whereas the
+        # standardized growth models expose decimal fractions.
+        if record.get("frequency") in ("yoy", "yoy_quarterly", "pop"):
+            value = round(value * 100, 2)
+        periods.setdefault(date, {"label": label})[tag] = value
         if record.get("source"):
             sources.setdefault(tag, {})[label] = record["source"]
         if tag not in field_meta:
