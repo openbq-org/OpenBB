@@ -340,6 +340,54 @@ class TestEconomicCalendar:
 
         assert seen == []
 
+    def test_requests_the_day_after_each_weekday(self, monkeypatch):
+        """Friday's releases are requested under Saturday, never Sunday or Monday."""
+        seen: list[str] = []
+        patch_data(
+            monkeypatch,
+            {"rows": [{"gmt": "08:30", "country": "United States", "eventName": "X"}]},
+            seen,
+        )
+        # Mon 2026-11-16 through Sun 2026-11-22.
+        query = NasdaqEconomicCalendarFetcher.transform_query(
+            {"start_date": date(2026, 11, 16), "end_date": date(2026, 11, 22)}
+        )
+        asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+
+        assert sorted(seen) == [
+            f"calendar/economicevents?date=2026-11-{d}" for d in range(17, 22)
+        ]
+
+    def test_stamps_rows_with_the_release_day(self, monkeypatch):
+        """The endpoint answers a request for X with X - 1; rows keep their own day."""
+        by_request = {
+            "2026-11-20": "Initial Jobless Claims",  # Thursday's release
+            "2026-11-21": "Michigan Consumer Sentiment",  # Friday's release
+        }
+
+        def payload(path):
+            request_date = path.rsplit("=", 1)[-1]
+            name = by_request.get(request_date)
+            rows = (
+                [{"gmt": "10:00", "country": "United States", "eventName": name}]
+                if name
+                else []
+            )
+            return {"rows": rows}
+
+        patch_data(monkeypatch, payload)
+        query = NasdaqEconomicCalendarFetcher.transform_query(
+            {"start_date": date(2026, 11, 19), "end_date": date(2026, 11, 20)}
+        )
+        raw = asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+        rows = NasdaqEconomicCalendarFetcher.transform_data(query, raw)
+        by_event = {r.event: r.date.date().isoformat() for r in rows}
+
+        assert by_event == {
+            "Initial Jobless Claims": "2026-11-19",
+            "Michigan Consumer Sentiment": "2026-11-20",
+        }
+
     def test_filters_by_country(self, monkeypatch):
         """The country filter narrows the published events."""
         patch_data(
