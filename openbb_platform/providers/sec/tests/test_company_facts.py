@@ -2855,7 +2855,7 @@ def _mini_result(rows, dates, currency="USD", fiscal=None, preliminary=None):
     )
 
 
-def _row(tag, values, sources=None):
+def _row(tag, values, sources=None, filing_refs=None):
     from openbb_sec.utils.statement_schema._types import RowResult
 
     return RowResult(
@@ -2870,6 +2870,7 @@ def _row(tag, values, sources=None):
         period_type="duration",
         values=values,
         sources=sources or {},
+        filing_refs=filing_refs or {},
     )
 
 
@@ -2902,6 +2903,36 @@ def test_pct_change_pop_skips_zero_prior():
     out = cf._compute_pct_change(records, "pop")
     assert [r["period_ending"] for r in out] == ["2023-12-31"]
     assert out[0]["value"] == 50.0
+    assert out[0]["accession"] is None
+    assert out[0]["form"] is None
+    assert out[0]["filed"] is None
+
+
+def test_build_records_includes_filing_identifiers():
+    """A directly reported value carries its filing's accession, form and date."""
+    from openbb_sec.utils.statement_schema._types import FilingRef
+
+    row = _row(
+        "total_revenue",
+        {"2023-12-31": 100, "2022-12-31": 90},
+        sources={"2023-12-31": "us-gaap:Revenues", "2022-12-31": "imputed: a - b"},
+        filing_refs={
+            "2023-12-31": FilingRef(
+                accession="0000000001-24-000001",
+                form="10-K",
+                filed="2024-02-15",
+            )
+        },
+    )
+    result = _mini_result([row], ["2022-12-31", "2023-12-31"])
+    records = {r["period_ending"]: r for r in cf._build_records(result)}
+
+    assert records["2023-12-31"]["accession"] == "0000000001-24-000001"
+    assert records["2023-12-31"]["form"] == "10-K"
+    assert records["2023-12-31"]["filed"] == "2024-02-15"
+    assert records["2022-12-31"]["accession"] is None
+    assert records["2022-12-31"]["form"] is None
+    assert records["2022-12-31"]["filed"] is None
 
 
 def test_build_records_skips_all_zero_tags():

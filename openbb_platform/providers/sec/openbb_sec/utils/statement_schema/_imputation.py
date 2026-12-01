@@ -15,7 +15,10 @@ from openbb_sec.utils.statement_schema._detection import (
     detect_reporting_currency,
     prior_period_end,
 )
-from openbb_sec.utils.statement_schema._extraction import _get_unit_data
+from openbb_sec.utils.statement_schema._extraction import (
+    _filing_ref,
+    _get_unit_data,
+)
 from openbb_sec.utils.statement_schema._rules import (
     ADDITIVE_PER_SHARE,
     BALANCE_IDENTITY_LINES,
@@ -49,6 +52,7 @@ from openbb_sec.utils.statement_schema._types import (
     ALL_FORMS,
     ANNUAL_FORMS,
     CompanyType,
+    FilingRef,
     Frequency,
     RowResult,
     StatementName,
@@ -70,6 +74,39 @@ def _format_impute_source(prefix: str, sources: list[tuple[str, int]]) -> str:
             parts.append(f"{'+' if sign > 0 else '-'} {src_tag}")
 
     return f"{prefix}: {' '.join(parts)}"
+
+
+_CALCULATED_SOURCE_MARKERS = (
+    "imputed",
+    "Q4:",
+    "H2:",
+    "ytd_derived",
+    "corrected:",
+    "reconciled:",
+    "identity-enforced:",
+    "derived:",
+    "combined",
+    "scope-aligned",
+    "sign-corrected",
+    "disc-adjusted",
+)
+
+
+def _prune_filing_refs(rows: list[RowResult]) -> None:
+    """Keep filing metadata only for values that still come from a filed fact."""
+    for row in rows:
+        for date in list(row.filing_refs):
+            source = row.sources.get(date, "")
+
+            if source == "standalone":
+                continue
+
+            if (
+                not source
+                or source_tag(source) is None
+                or any(marker in source for marker in _CALCULATED_SOURCE_MARKERS)
+            ):
+                row.clear_filing(date)
 
 
 def _run_imputation_passes(
@@ -207,11 +244,11 @@ def _tag_facts(
     tag: str,
     row: RowResult,
     currency: str,
-) -> dict[str, list[tuple[str, int, float]]]:
-    """Return {end: [(filed, days, value)]} for a tag's facts; instants have zero days."""
+) -> dict[str, list[tuple[str, int, float, FilingRef]]]:
+    """Return {end: [(filed, days, value, ref)]}; instants have zero days."""
     tag_data = facts.get(namespace, {}).get(tag)
     entries = _get_unit_data(tag_data, row.unit, currency) if tag_data else None
-    by_end: dict[str, list[tuple[str, int, float]]] = {}
+    by_end: dict[str, list[tuple[str, int, float, FilingRef]]] = {}
 
     for entry in entries or []:
         val, end, start = entry.get("val"), entry.get("end"), entry.get("start")
@@ -227,7 +264,9 @@ def _tag_facts(
             if start
             else 0
         )
-        by_end.setdefault(end, []).append((entry.get("filed", ""), days, val))
+        by_end.setdefault(end, []).append(
+            (entry.get("filed", ""), days, val, _filing_ref(entry))
+        )
 
     return by_end
 
@@ -254,7 +293,7 @@ def _resolve_sign_flips(
         if row.parent in tag_to_row and row.factor in ("+", "-"):
             children_by_parent.setdefault(row.parent, []).append(row)
 
-    def opposite(child: RowResult, date: str) -> float | None:
+    def opposite(child: RowResult, date: str) -> tuple[float, FilingRef] | None:
         """Return the opposite-signed value another filing reports for a child's direct fact."""
         value = child.values.get(date)
         match = _DIRECT_SOURCE.fullmatch(child.sources.get(date, ""))
@@ -280,19 +319,19 @@ def _resolve_sign_flips(
 
         raw = -value if child.tag in negated else value
         same = [
-            (filed, v)
-            for filed, days, v in grouped[key].get(date, [])
+            (filed, v, ref)
+            for filed, days, v, ref in grouped[key].get(date, [])
             if (low <= days <= high if child.period_type == "duration" else days == 0)
             and abs(abs(v) - abs(raw)) <= 0.005 * abs(raw)
         ]
-        flipped = [(f, v) for f, v in same if (v > 0) != (raw > 0)]
+        flipped = [(f, v, ref) for f, v, ref in same if (v > 0) != (raw > 0)]
 
-        if not flipped or all(v != raw for _, v in same):
+        if not flipped or all(v != raw for _, v, _ in same):
             return None
 
-        alt = max(flipped)[1]
+        _, alt, ref = max(flipped, key=lambda item: item[0])
 
-        return -alt if child.tag in negated else alt
+        return (-alt if child.tag in negated else alt), ref
 
     def parent_value(parent: RowResult, date: str) -> float | None:
         if parent.values.get(date) is not None:
@@ -333,13 +372,14 @@ def _resolve_sign_flips(
                 alt = opposite(child, date)
                 sign = 1 if child.factor == "+" else -1
 
-                if alt is not None and abs(diff + (value - alt) * sign) <= tolerance:
-                    fixes.append((child, alt))
+                if alt is not None and abs(diff + (value - alt[0]) * sign) <= tolerance:
+                    fixes.append((child, alt[0], alt[1]))
 
             if len(fixes) == 1:
-                child, alt = fixes[0]
+                child, alt, ref = fixes[0]
                 child.values[date] = alt
                 child.sources[date] = f"{child.sources[date]}(sign-resolved)"
+                child.filing_refs[date] = ref
 
 
 def _apply_hierarchical_articulation(
@@ -724,6 +764,7 @@ def _apply_hierarchical_articulation(
                 ):
                     parent_row.values.pop(date, None)
                     parent_row.sources.pop(date, None)
+                    parent_row.filing_refs.pop(date, None)
 
                 other_popped = False
 
@@ -732,6 +773,7 @@ def _apply_hierarchical_articulation(
                 ):
                     other_row.values.pop(date, None)
                     other_row.sources.pop(date, None)
+                    other_row.filing_refs.pop(date, None)
                     other_popped = True
 
                 present = [
@@ -1009,6 +1051,7 @@ def _apply_hierarchical_articulation(
             ]:
                 child.values.pop(date, None)
                 child.sources.pop(date, None)
+                child.filing_refs.pop(date, None)
 
     if new_rows:
         rows.extend(new_rows)
@@ -1095,6 +1138,7 @@ def impute(
                 if _beq_i is not None and _d not in rows[_beq_i].values:
                     rows[_beq_i].values[_d] = _ptx.values[_d]
                     rows[_beq_i].sources[_d] = _s
+                    rows[_beq_i].filing_refs[_d] = _ptx.filing_refs.get(_d)
                 _ni_v = rows[_nic_i].values.get(_d) if _nic_i is not None else None
                 _tx_v = rows[_tax_i].values.get(_d) if _tax_i is not None else None
                 _ni_src = rows[_nic_i].sources.get(_d, "") if _nic_i is not None else ""
@@ -1645,8 +1689,8 @@ def impute(
                     def _pick_entries(
                         raw_entries: list[dict],
                         target_date: str,
-                    ) -> list[tuple[str, float]]:
-                        candidates: dict[str, float] = {}
+                    ) -> list[tuple[str, tuple[float, FilingRef]]]:
+                        candidates: dict[str, tuple[float, FilingRef]] = {}
 
                         for _e in raw_entries:
                             if (
@@ -1674,13 +1718,14 @@ def impute(
                             _f = _e.get("filed", "")
 
                             if _f not in candidates:
-                                candidates[_f] = _e["val"]
+                                candidates[_f] = (_e["val"], _filing_ref(_e))
 
                         return sorted(candidates.items(), key=lambda x: x[0])
 
                     def _try_nci_swap(
                         alt_val: float,
                         alt_tag_label: str,
+                        ref: FilingRef | None = None,
                         *,
                         _date: str = date,
                         _nic_idx: int = _nic_idx,
@@ -1705,6 +1750,10 @@ def impute(
                         if abs(_pv - alt_val - _tv) <= _tolerance(_pv, alt_val, _tv):
                             rows[_nic_idx].values[_date] = alt_val
                             rows[_nic_idx].sources[_date] = alt_tag_label
+                            if ref is None:
+                                rows[_nic_idx].clear_filing(_date)
+                            else:
+                                rows[_nic_idx].filing_refs[_date] = ref
                             verified_pairs.add(("total_pretax_income", _date))
                             verified_pairs.add(("net_income_continuing", _date))
                             return True
@@ -1718,10 +1767,11 @@ def impute(
                             .get("units", {})
                             .get("USD", [])
                         )
-                        for _, _val in _pick_entries(_nil_raw, date):
+                        for _, (_val, _ref) in _pick_entries(_nil_raw, date):
                             if _try_nci_swap(
                                 _val,
                                 "us-gaap:NetIncomeLoss(NCI-corrected)",
+                                _ref,
                             ):
                                 break
 
@@ -1739,10 +1789,11 @@ def impute(
                                 .get("units", {})
                                 .get("USD", [])
                             )
-                            for _, _val in _pick_entries(_pl_raw, date):
+                            for _, (_val, _ref) in _pick_entries(_pl_raw, date):
                                 if _try_nci_swap(
                                     _val,
                                     "us-gaap:ProfitLoss(NCI-corrected)",
+                                    _ref,
                                 ):
                                     break
 
@@ -2591,7 +2642,7 @@ def impute(
                 _tgt_xbrl = _parts[1].split()[0]
                 _ns_facts = facts.get(_tgt_ns, {})
                 _tgt_entries = _ns_facts.get(_tgt_xbrl, {}).get("units", {})
-                _vintage_match = False
+                _vintage_match: dict | None = None
                 for _unit_entries in _tgt_entries.values():
                     for _e in _unit_entries:
                         if (
@@ -2599,13 +2650,14 @@ def impute(
                             and "start" not in _e
                             and abs(_e["val"] - val) <= _tolerance(val, _e["val"])
                         ):
-                            _vintage_match = True
+                            _vintage_match = _e
                             break
-                    if _vintage_match:
+                    if _vintage_match is not None:
                         break
-                if _vintage_match:
+                if _vintage_match is not None:
                     target_row.values[date] = val
                     target_row.sources[date] = target_src + " (vintage-corrected)"
+                    target_row.filing_refs[date] = _filing_ref(_vintage_match)
                     verified_pairs.add((target_tag, date))
                     continue
 
@@ -2652,6 +2704,8 @@ def impute(
         for d in filing_dates
     ):
         _apply_hierarchical_articulation(rows, filing_dates)
+
+    _prune_filing_refs(rows)
 
     return rows, diagnostics
 
@@ -3014,6 +3068,7 @@ def reconcile_fiscal_year_ends(
                 if q_row is not None:
                     q_row.values.pop(fy_end, None)
                     q_row.sources.pop(fy_end, None)
+                    q_row.filing_refs.pop(fy_end, None)
                     q_row.date_factors.pop(fy_end, None)
                 continue
 
@@ -3030,12 +3085,14 @@ def reconcile_fiscal_year_ends(
                     period_type=a_row.period_type,
                     values={},
                     sources={},
+                    filing_refs={},
                 )
                 quarterly.rows.append(q_row)
                 quarterly_rows[tag] = q_row
 
             q_row.values[fy_end] = a_val
             q_row.sources[fy_end] = a_row.sources.get(fy_end, "")
+            q_row.filing_refs[fy_end] = a_row.filing_refs.get(fy_end)
 
             if fy_end in a_row.date_factors:
                 q_row.date_factors[fy_end] = a_row.date_factors[fy_end]
@@ -3060,6 +3117,7 @@ def reconcile_fiscal_year_ends(
                 ):
                     row.values.pop(fy_end, None)
                     row.sources.pop(fy_end, None)
+                    row.filing_refs.pop(fy_end, None)
                     row.date_factors.pop(fy_end, None)
 
             for row in quarterly.rows:
@@ -3070,6 +3128,7 @@ def reconcile_fiscal_year_ends(
                 ) and (parent is None or parent.values.get(fy_end) is None):
                     row.values.pop(fy_end, None)
                     row.sources.pop(fy_end, None)
+                    row.filing_refs.pop(fy_end, None)
                     row.date_factors.pop(fy_end, None)
 
         inherited = identity_residuals(annual.rows, quarterly.statement, fy_end)
@@ -3111,6 +3170,7 @@ def reconcile_fiscal_year_ends(
             ):
                 row.values.pop(fy_end, None)
                 row.sources.pop(fy_end, None)
+                row.filing_refs.pop(fy_end, None)
 
             if row.tag not in schema_tags or "imputed-plug" in a_source:
                 continue
@@ -3145,6 +3205,7 @@ def reconcile_fiscal_year_ends(
                 if not row.sources.get(fy_end, "").startswith("imputed-rollup"):
                     row.values.pop(fy_end, None)
                     row.sources.pop(fy_end, None)
+                    row.filing_refs.pop(fy_end, None)
                 continue
 
             q_tags = {source_tag(row.sources.get(d, "")) for d in present}
@@ -3184,6 +3245,7 @@ def reconcile_fiscal_year_ends(
                 f"Q{window.index(d) + 1}[{row.sources.get(d, '')}]" for d in present
             )
             row.values[fy_end] = a_val - sum(row.values[d] for d in present)
+            row.clear_filing(fy_end)
             row.sources[fy_end] = f"Q4: FY[{a_source}] \u2212 ({labels})"
             quarters = [row.values[d] for d in present]
             tolerance = _tolerance(a_val, *quarters)
@@ -3239,6 +3301,7 @@ def reconcile_fiscal_year_ends(
 
             for row, (value, source) in candidates:
                 row.values[fy_end], row.sources[fy_end] = value, source
+                row.clear_filing(fy_end)
 
             broken_fixed = (
                 _failing(quarterly.rows, quarterly.statement, fy_end, allowance[fy_end])
@@ -3247,9 +3310,11 @@ def reconcile_fiscal_year_ends(
 
             for row, (value, source) in [] if broken_fixed else kept:
                 row.values[fy_end], row.sources[fy_end] = value, source
+                row.clear_filing(fy_end)
 
         for row, (value, source) in candidates if broken_fixed else []:
             row.values[fy_end], row.sources[fy_end] = value, source
+            row.clear_filing(fy_end)
             repaired.add(row.tag)
 
         while repaired:
@@ -3316,6 +3381,7 @@ def reconcile_fiscal_year_ends(
                     )
                 ) != row.values.get(fy_end):
                     row.values[fy_end], row.sources[fy_end] = value, formula
+                    row.clear_filing(fy_end)
                     changed = True
 
             if not changed:
@@ -3355,6 +3421,7 @@ def reconcile_fiscal_year_ends(
             ):
                 row.values.pop(fy_end, None)
                 row.sources.pop(fy_end, None)
+                row.filing_refs.pop(fy_end, None)
                 row.date_factors.pop(fy_end, None)
 
         bop, ncc, eop = (
@@ -3382,6 +3449,7 @@ def reconcile_fiscal_year_ends(
             and abs(bop_val + ncc_val - eop_val) > _tolerance(eop_val, bop_val, ncc_val)
         ):
             bop.values[fy_end] = eop_val - ncc_val
+            bop.clear_filing(fy_end)
             bop.sources[fy_end] = (
                 "identity-enforced: cash_at_end_of_period - net_change_in_cash"
             )
@@ -3457,6 +3525,7 @@ def reconcile_fiscal_year_ends(
             ):
                 by_tag[tag].values.pop(fy_end, None)
                 by_tag[tag].sources.pop(fy_end, None)
+                by_tag[tag].filing_refs.pop(fy_end, None)
                 by_tag[tag].date_factors.pop(fy_end, None)
 
     quarterly.diagnostics = identity_diagnostics(
@@ -3468,6 +3537,8 @@ def reconcile_fiscal_year_ends(
             source = row.sources.get(date)
             if source is not None and not source.startswith("preliminary:"):
                 row.sources[date] = f"preliminary:{source}"
+
+    _prune_filing_refs(quarterly.rows)
 
 
 def reported_derived(row: RowResult, date: str) -> bool:
@@ -3671,18 +3742,18 @@ def _alternatives(
     facts: dict[str, Any] | None,
     currency: str,
     frequency: Frequency,
-) -> set[float]:
+) -> dict[float, FilingRef]:
     """Return other filings' values of a row's concept for its period."""
     concept = source_tag(row.sources.get(date, "").removeprefix("preliminary:"))
 
     if facts is None or concept is None:
-        return set()
+        return {}
 
     namespace, tag = concept.split(":", 1)
     tag_data = facts.get(namespace, {}).get(tag)
     entries = _get_unit_data(tag_data, row.unit, currency) if tag_data else None
     span = (300, 400) if frequency == "annual" else (60, 135)
-    found: set[float] = set()
+    found: dict[float, FilingRef] = {}
 
     for entry in entries or []:
         start = entry.get("start")
@@ -3705,9 +3776,9 @@ def _alternatives(
         ):
             continue
 
-        found.add(entry["val"])
+        found.setdefault(entry["val"], _filing_ref(entry))
 
-    found.discard(row.values.get(date))
+    found.pop(row.values.get(date), None)
 
     return found
 
@@ -3737,8 +3808,8 @@ def _choose_term(  # noqa: PLR0913
     tolerance: float,
     rounding: str | None = None,
     fallback: str | None = None,
-) -> tuple[str, float, str] | None:
-    """Return the term an identity's evidence points to, its value and its source."""
+) -> tuple[str, float, str, FilingRef | None] | None:
+    """Return the term an identity's evidence points to, its value, source and filing."""
     facts, currency, frequency, derived = context
     sign = dict(signed)
     value = {tag: by_tag[tag].values.get(date) for tag in (target, *sign)}
@@ -3760,8 +3831,10 @@ def _choose_term(  # noqa: PLR0913
     ]
     alternatives = {
         tag: [
-            a
-            for a in _alternatives(by_tag[tag], date, facts, currency, frequency)
+            (a, ref)
+            for a, ref in _alternatives(
+                by_tag[tag], date, facts, currency, frequency
+            ).items()
             if abs(a - implied(tag)) <= tolerance
         ]
         for tag in pool
@@ -3798,7 +3871,7 @@ def _choose_term(  # noqa: PLR0913
         lambda tag: not confirmed(tag),
     ]
 
-    def solved(tag: str) -> tuple[str, float, str]:
+    def solved(tag: str) -> tuple[str, float, str, FilingRef | None]:
         coefficients = (
             list(signed)
             if tag == target
@@ -3810,6 +3883,7 @@ def _choose_term(  # noqa: PLR0913
             tag,
             implied(tag),
             f"identity-enforced: {_expression(coefficients)} [solving {tag}]",
+            None,
         )
 
     if rounding is not None:
@@ -3830,7 +3904,8 @@ def _choose_term(  # noqa: PLR0913
 
         if level == 2:
             source = by_tag[tag].sources[date].removeprefix("preliminary:")
-            return tag, alternatives[tag][0], f"{source} (vintage-corrected)"
+            value, ref = alternatives[tag][0]
+            return tag, value, f"{source} (vintage-corrected)", ref
 
         return solved(tag)
 
@@ -3925,11 +4000,17 @@ def enforce_identities(  # noqa: PLR0913
             if choice is None:
                 break
 
-            tag, new_value, source = choice
+            tag, new_value, source, ref = choice
             by_tag[tag].values[date] = new_value
             by_tag[tag].sources[date] = source
+            if ref is None:
+                by_tag[tag].clear_filing(date)
+            else:
+                by_tag[tag].filing_refs[date] = ref
             settled.add(tag)
             _apply_hierarchical_articulation(rows, {date})
+
+    _prune_filing_refs(rows)
 
 
 def identity_diagnostics(

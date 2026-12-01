@@ -446,6 +446,7 @@ class SecCashFlowStatementFetcher(
         """Transform the data and validate the model."""
         from openbb_sec.utils.company_facts import (
             StandardizedStatements,
+            field_filings,
             normalize_period_fields,
             order_field_meta,
         )
@@ -518,6 +519,11 @@ class SecCashFlowStatementFetcher(
         for tag, period_sources in field_sources.items():
             if tag in field_meta:
                 field_meta[tag]["sources"] = period_sources
+
+        # Merge per-value filing identifiers into field metadata.
+        for tag, period_filings in field_filings(records).items():
+            if tag in field_meta:
+                field_meta[tag]["filings"] = period_filings
 
         metadata: dict = {
             "entity_name": result.entity_name,
