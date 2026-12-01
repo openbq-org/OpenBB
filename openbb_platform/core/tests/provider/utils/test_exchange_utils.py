@@ -44,6 +44,12 @@ class TestExchange:
         assert e.mic == "XLON"
         assert e.acronym == "LSE"
 
+    def test_from_snake_case_name(self):
+        """Test creating Exchange from a snake_case name with punctuation."""
+        assert Exchange("new_york_stock_exchange_inc.").mic == "XNYS"
+        assert Exchange("nasdaq___all_markets").mic == "XNAS"
+        assert Exchange("cboe_global_markets_inc.").mic == "XCBO"
+
     def test_from_partial_name(self):
         """Test creating Exchange from acronym lookup."""
         e = Exchange("HKEX")
