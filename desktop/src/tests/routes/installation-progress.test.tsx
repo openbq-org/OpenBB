@@ -3,6 +3,9 @@
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { vi } from 'vitest';
 import InstallationProgress from '../../routes/installation-progress';
+import providerCatalog from '../../../../assets/extensions/provider.json';
+import routerCatalog from '../../../../assets/extensions/router.json';
+import obbjectCatalog from '../../../../assets/extensions/obbject.json';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useNavigate } from '@tanstack/react-router';
@@ -231,6 +234,60 @@ describe('InstallationProgressPage', () => {
     });
 
     await waitFor(() => expect(window.location.href).toBe('/environments?directory=%2Fmock%2Finstall%2Fdir&userDataDir=%2Fmock%2Fuser%2Fdata%2Fdir'));
+  });
+
+  test('only installs extensions that the published catalog lists', async () => {
+    // openbb-fmp, openbb-econdb and openbb-congress-gov were removed in V5. Their
+    // last PyPI releases need openbb-core<2, so requesting them makes pip backtrack
+    // until it aborts with resolution-too-deep and nothing gets installed.
+    const catalogs: Record<string, unknown> = {
+      'provider.json': providerCatalog,
+      'router.json': routerCatalog,
+      'obbject.json': obbjectCatalog,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      const name = Object.keys(catalogs).find((file) => url.endsWith(file));
+      return { ok: Boolean(name), json: async () => catalogs[name ?? ''] };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      (invoke as any).mockImplementation(() => Promise.resolve(undefined));
+
+      render(<InstallationProgress />);
+      triggerProgress({ step: 'install', progress: 1, message: 'Miniforge installation completed' });
+      await waitFor(() => {
+        expect(screen.getAllByText(/Select Python Version/i).length).toBeGreaterThan(0);
+      });
+      act(() => {
+        fireEvent.click(screen.getByText('Select Python 3.10'));
+        fireEvent.click(screen.getByText('Next Python Step'));
+      });
+      triggerProgress({ step: 'config', progress: 1, message: 'environment set up successfully' });
+
+      await waitFor(() => expect(screen.getByText('Install').closest('button')).toBeEnabled());
+      act(() => {
+        fireEvent.click(screen.getByText('Install'));
+      });
+
+      await waitFor(() => expect(invoke).toHaveBeenCalledWith('install_extensions', expect.anything()));
+      const call = (invoke as any).mock.calls.find(([cmd]: [string]) => cmd === 'install_extensions');
+      const requested: string[] = call[1].extensions;
+      // The installer also offers two extras that it defines itself.
+      const published = new Set([
+        'openbb-cli',
+        'openbb-cookiecutter',
+        ...[...providerCatalog, ...routerCatalog, ...obbjectCatalog].map((item) => item.packageName),
+      ]);
+
+      expect(requested.length).toBeGreaterThan(0);
+      expect(requested.filter((id) => !published.has(id))).toEqual([]);
+      expect(requested).not.toContain('openbb-fmp');
+      expect(requested).not.toContain('openbb-econdb');
+      expect(requested).not.toContain('openbb-congress-gov');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('completes installation when extensions are skipped', async () => {

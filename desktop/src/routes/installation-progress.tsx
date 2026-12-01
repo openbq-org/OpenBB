@@ -241,10 +241,7 @@ const ExtensionSelector = ({
 					"openbb-bls",
 					"openbb-us-eia",
 					"openbb-nasdaq",
-					"openbb-fmp",
-					"openbb-econdb",
 					"openbb-cftc",
-					"openbb-congress-gov",
 				];
 
 				const defaultIds = Array.from(
