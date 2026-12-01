@@ -319,7 +319,7 @@ def _compute_pct_change(
     records: list[dict[str, Any]],
     mode: Literal["yoy", "pop"],
 ) -> list[dict[str, Any]]:
-    """Compute period-over-period percentage change.
+    """Compute period-over-period growth rates as decimal fractions.
 
     mode='yoy': same fiscal_period, prior fiscal_year
     mode='pop': immediately preceding period by date order
@@ -356,7 +356,7 @@ def _compute_pct_change(
                 if prior["value"] == 0:
                     continue
 
-                pct = (cur["value"] - prior["value"]) / abs(prior["value"]) * 100
+                pct = (cur["value"] - prior["value"]) / abs(prior["value"])
                 pct_records.append(_pct_record(cur, prior, pct, "pop"))
 
     return pct_records
@@ -387,8 +387,8 @@ def _pct_record(
         "value": round(pct, 4),
         "source": (
             f"{freq}: ({current['period_ending']}: {current['value']}"
-            f" / {prior['period_ending']}: {prior['value']} - 1)"
-            f" = {round(pct, 2)}%"
+            f" - {prior['period_ending']}: {prior['value']})"
+            f" / abs({prior['value']}) = {pct:.2%}"
         ),
         "frequency": freq,
     }

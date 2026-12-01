@@ -37,6 +37,8 @@ All endpoints are available under `obb.sec.*` in the Python/HTTP interface.
 The SEC provider also implements standard models — financial statements (`balance_sheet`, `income_statement`, `cash_flow`, and their `*_growth`), `compare_company_facts`, `equity_search`, `equity_ftd`, `insider_trading`, `form_13f`, and `management_discussion_analysis`.
 When `openbb-equity` / `openbb-etf` are installed these are reached as `obb.equity.*` / `obb.etf.*` with `provider="sec"`; when they are not, the same models register directly as `obb.sec.*`.
 
+The `*_growth` endpoints return normalized growth rates as decimal fractions (for example, `0.20` means 20% growth), for both year-over-year and sequential periods. The standardized statement Workspace tables show growth rates in percentage points (20 for 20%).
+
 ## Basic usage
 
 ```python

@@ -2694,6 +2694,9 @@ class TestPctChange:
         for rec in yoy_recs:
             assert rec["frequency"] == "yoy_quarterly"
             assert rec["unit"] == "percent"
+        q1 = next(r for r in yoy_recs if r["period_ending"] == "2024-03-31")
+        assert q1["value"] == pytest.approx(1.0)
+        assert q1["source"].endswith("100.00%")
 
     def test_pop(self):
         entries = []
@@ -2764,7 +2767,8 @@ class TestPctChange:
         pop_recs = [r for r in res.income_statement if r["tag"] == "total_revenue"]
         assert len(pop_recs) >= 1
         latest = max(pop_recs, key=lambda r: r["period_ending"])
-        assert abs(latest["value"] - 20.0) < 0.01
+        assert latest["value"] == pytest.approx(0.2)
+        assert latest["source"].endswith("20.00%")
         assert latest["frequency"] == "pop"
 
     def test_division_by_zero_skipped(self):
@@ -2786,7 +2790,8 @@ class TestPctChange:
             if r["tag"] == "total_revenue" and r["period_ending"] == "2024-12-31"
         ]
         assert len(yoy_recs) >= 1
-        assert abs(yoy_recs[0]["value"] - 1.5) < 0.01
+        assert yoy_recs[0]["value"] == pytest.approx(1.5)
+        assert yoy_recs[0]["source"].endswith("150.00%")
 
     def test_pct_change_unit_and_currency(self):
         mock = self._annual_revenue([(2023, 1000), (2024, 1200)])
@@ -2809,6 +2814,7 @@ class TestPctChange:
             assert "yoy:" in src
             assert "2024-12-31" in src
             assert "2023-12-31" in src
+            assert src.endswith("10.00%")
 
 
 class TestPeriodType:
@@ -2901,7 +2907,7 @@ def test_pct_change_pop_skips_zero_prior():
     ]
     out = cf._compute_pct_change(records, "pop")
     assert [r["period_ending"] for r in out] == ["2023-12-31"]
-    assert out[0]["value"] == 50.0
+    assert out[0]["value"] == 0.5
 
 
 def test_build_records_skips_all_zero_tags():
