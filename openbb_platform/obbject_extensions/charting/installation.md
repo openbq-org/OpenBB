@@ -65,6 +65,9 @@ When using Linux distributions, the PyWry dependency requires certain dependenci
 - Fedora:
 `sudo dnf install gtk3-devel webkit2gtk3-devel`
 
+- openSUSE:
+`sudo zypper install gtk3-devel 'pkgconfig(webkit2gtk-4.1)'`
+
 If Rust (Cargo) is required, install it:
 
 ```console

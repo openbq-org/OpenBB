@@ -19,6 +19,7 @@ On Linux, PyWry requires system WebKit/GTK libraries:
 - Debian / Ubuntu / Mint: `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev`
 - Arch / Manjaro: `sudo pacman -S webkit2gtk`
 - Fedora: `sudo dnf install gtk3-devel webkit2gtk3-devel`
+- openSUSE: `sudo zypper install gtk3-devel 'pkgconfig(webkit2gtk-4.1)'`
 
 ## Usage
 
