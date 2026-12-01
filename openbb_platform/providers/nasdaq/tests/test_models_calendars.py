@@ -327,6 +327,67 @@ class TestEconomicCalendar:
         assert len(rows) == 2
         assert rows[0].country in {"United States", "Japan"}
 
+    def test_requests_the_following_day_for_friday_releases(self, monkeypatch):
+        """Friday's releases come from Saturday's request and keep Friday's date."""
+        seen: list[str] = []
+        patch_data(
+            monkeypatch,
+            {
+                "rows": [
+                    {
+                        "gmt": "08:30",
+                        "country": "United States",
+                        "eventName": "Nonfarm Payrolls",
+                    }
+                ]
+            },
+            seen,
+        )
+        query = NasdaqEconomicCalendarFetcher.transform_query(WINDOW)
+        raw = asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+
+        assert seen == ["calendar/economicevents?date=2026-07-25"]
+        assert raw[0]["date"] == "2026-07-24 08:30"
+
+    def test_requests_each_weekday_through_the_following_day(self, monkeypatch):
+        """A Monday-Friday window requests Tuesday through Saturday."""
+        seen: list[str] = []
+        patch_data(
+            monkeypatch,
+            {
+                "rows": [
+                    {
+                        "gmt": "08:30",
+                        "country": "United States",
+                        "eventName": "Claims",
+                    }
+                ]
+            },
+            seen,
+        )
+        query = NasdaqEconomicCalendarFetcher.transform_query(
+            {"start_date": date(2026, 7, 20), "end_date": date(2026, 7, 24)}
+        )
+        raw = asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+
+        assert sorted(seen) == [
+            f"calendar/economicevents?date={day}"
+            for day in (
+                "2026-07-21",
+                "2026-07-22",
+                "2026-07-23",
+                "2026-07-24",
+                "2026-07-25",
+            )
+        ]
+        assert {row["date"][:10] for row in raw} == {
+            "2026-07-20",
+            "2026-07-21",
+            "2026-07-22",
+            "2026-07-23",
+            "2026-07-24",
+        }
+
     def test_skips_weekends(self, monkeypatch):
         """A window of only weekend days requests nothing and reports empty."""
         seen: list[str] = []
