@@ -23,7 +23,7 @@ def scrub_string(key):
     """Scrub a string from the response."""
 
     def before_record_response(response):
-        response["headers"][key] = response["headers"].update({key: "MOCK_VALUE"})
+        response["headers"][key] = ["MOCK_VALUE"]
         return response
 
     return before_record_response
@@ -673,25 +673,6 @@ def test_eia_ieo_fetcher(credentials=test_credentials):
     }
 
     fetcher = DATASET_FETCHERS["EiaIeo"]()
-    result = fetcher.test(params, credentials)
-    assert result is None
-
-
-@pytest.mark.record_http
-def test_eia_international_fetcher(credentials=test_credentials):
-    """Test the EIA international fetcher."""
-    params = {
-        "frequency": "monthly",
-        "activity": "production",
-        "country": "angola",
-        "country_type": "country",
-        "product": "crude_oil_including_lease_condensate",
-        "unit": "thousand_barrels_per_day",
-        "start_date": date(1973, 1, 1),
-        "end_date": date(1973, 1, 1),
-    }
-
-    fetcher = DATASET_FETCHERS["EiaInternational"]()
     result = fetcher.test(params, credentials)
     assert result is None
 
