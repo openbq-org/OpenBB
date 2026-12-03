@@ -206,7 +206,7 @@ class CboeIndexConstituentsFetcher(
 
         from openbb_core.provider.utils.helpers import amake_request
 
-        from openbb_cboe.utils.helpers import get_au_index_constituents
+        from openbb_cboe.utils.helpers import get_au_index_constituents, json_callback
 
         if query.symbol in get_args(CONSTITUENTS_AU):
             return await get_au_index_constituents(query.symbol, session=query.session)
@@ -215,7 +215,7 @@ class CboeIndexConstituentsFetcher(
             "https://cdn.cboe.com/api/global/european_indices/constituent_quotes/"
             + f"{query.symbol}.json"
         )
-        data = await amake_request(url)
+        data = await amake_request(url, response_callback=json_callback)
         rows = data.get("data", []) if isinstance(data, dict) else data
 
         return await _with_company_names(rows)

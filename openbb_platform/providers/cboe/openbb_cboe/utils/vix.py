@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 if TYPE_CHECKING:
     from pandas import DataFrame
+
+    from openbb_cboe.models.equity_historical import CboeEquityHistoricalData
+    from openbb_cboe.models.equity_quote import CboeEquityQuoteData
 
 
 VX_AM_SYMBOLS = [
@@ -170,7 +173,8 @@ async def get_vx_current(
     data = await CboeEquityQuoteFetcher.fetch_data(
         {"symbol": ",".join(symbols), "use_cache": use_cache}, {}
     )
-    df = DataFrame([d.model_dump() for d in data])  # ty: ignore[unresolved-attribute]
+    quotes = cast("list[CboeEquityQuoteData]", data)
+    df = DataFrame([d.model_dump() for d in quotes])
 
     if vx_type == "am":
         df = df[["symbol", "last_price"]]
@@ -275,7 +279,8 @@ async def get_vx_by_date(
             "use_cache": use_cache,
         }
     )
-    df = DataFrame([d.model_dump() for d in data])  # ty: ignore[unresolved-attribute]
+    bars = cast("list[CboeEquityHistoricalData]", data)
+    df = DataFrame([d.model_dump() for d in bars])
     df = df.set_index("date").sort_index()
     df.index = df.index.astype(str)
     df.index = DatetimeIndex(df.index)
