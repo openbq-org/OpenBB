@@ -71,7 +71,21 @@ async def request(
     try:
         response = await session.get(url, timeout=REQUEST_TIMEOUT)
 
-        if response.status != 200:
+        try:
+            payload = await response.json(content_type=None)
+        except Exception:  # noqa: BLE001
+            # Only a successful response must decode; a failed one may carry
+            # an HTML error page, and is then reported by its status below.
+            if response.status == 200:
+                raise
+            payload = None
+
+        # Deribit answers a JSON-RPC error with HTTP 400 and puts the error in
+        # the body, so the status alone is reported only when the body does
+        # not say what went wrong.
+        if response.status != 200 and not (
+            isinstance(payload, dict) and payload.get("error")
+        ):
             raise OpenBBError(
                 f"Deribit answered public/{method} with HTTP {response.status}."
                 + (
@@ -80,8 +94,6 @@ async def request(
                     else ""
                 )
             )
-
-        payload = await response.json(content_type=None)
     except OpenBBError:
         raise
     except Exception as error:  # noqa: BLE001

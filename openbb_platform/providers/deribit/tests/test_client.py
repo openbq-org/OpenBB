@@ -173,6 +173,63 @@ class TestRequest:
             await client.request("status")
 
     @pytest.mark.asyncio
+    async def test_json_rpc_error_with_bad_status(self, transport):
+        """A JSON-RPC error sent with HTTP 400, as Deribit sends it, names its reason."""
+        transport(
+            _Response(
+                {
+                    "jsonrpc": "2.0",
+                    "error": {
+                        "code": -32602,
+                        "message": "Invalid params",
+                        "data": {"reason": "wrong format", "param": "instrument_name"},
+                    },
+                },
+                status=400,
+            )
+        )
+
+        with pytest.raises(OpenBBError, match="wrong format") as error:
+            await client.request("ticker", {"instrument_name": "NOPE"})
+
+        assert "instrument_name" in str(error.value)
+        assert "HTTP 400" not in str(error.value)
+
+    @pytest.mark.asyncio
+    async def test_switched_off_method(self, transport):
+        """A method the exchange has switched off says so, not just HTTP 400."""
+        transport(
+            _Response(
+                {
+                    "jsonrpc": "2.0",
+                    "error": {"code": 13025, "message": "method_switched_off_by_admin"},
+                },
+                status=400,
+            )
+        )
+
+        with pytest.raises(OpenBBError, match="method_switched_off_by_admin"):
+            await client.request(
+                "get_last_settlements_by_currency", {"currency": "BTC"}
+            )
+
+    @pytest.mark.asyncio
+    async def test_bad_status_with_undecodable_body(self, transport):
+        """A non-200 whose body is not JSON, such as an HTML page, names its status."""
+        transport(_Response(ValueError("not json"), status=502))
+
+        with pytest.raises(OpenBBError, match="HTTP 502"):
+            await client.request("status")
+
+    @pytest.mark.asyncio
+    async def test_bad_status_without_error_member(self, transport):
+        """A non-200 whose body carries no error member names its status."""
+        transport(_Response({"jsonrpc": "2.0"}, status=400))
+
+        with pytest.raises(OpenBBError, match="HTTP 400"):
+            await client.request("get_time")
+
+    @pytest.mark.asyncio
     async def test_transport_failure(self, transport):
         """A transport failure is wrapped, naming the method."""
         transport(TimeoutError("timed out"))
