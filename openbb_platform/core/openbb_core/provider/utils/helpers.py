@@ -51,12 +51,13 @@ def check_item(item: str, allowed: list[str], threshold: float = 0.75) -> None:
         If the item is not in the allowed list.
     """
     if item not in allowed:
-        similarities = map(
-            lambda c: (c, SequenceMatcher(None, item, c).ratio()), allowed
-        )
-        similar, score = max(similarities, key=lambda x: x[1])
-        if score > threshold:
-            raise ValueError(f"'{item}' is not available. Did you mean '{similar}'?")
+        similarities = [(c, SequenceMatcher(None, item, c).ratio()) for c in allowed]
+        if similarities:
+            similar, score = max(similarities, key=lambda x: x[1])
+            if score > threshold:
+                raise ValueError(
+                    f"'{item}' is not available. Did you mean '{similar}'?"
+                )
         raise ValueError(f"'{item}' is not available.")
 
 
@@ -626,6 +627,11 @@ def filter_by_dates(
     """Filter data by dates."""
     if start_date is None and end_date is None:
         return data
+
+    if isinstance(start_date, datetime):
+        start_date = start_date.date()
+    if isinstance(end_date, datetime):
+        end_date = end_date.date()
 
     def _filter(d: D) -> bool:
         _date = getattr(d, "date", None)
