@@ -27,6 +27,25 @@ class DocumentRequest(BaseModel):
     )
 
 
+@router.command(
+    model="TmxIndexInfo",
+    examples=[
+        APIEx(
+            description="Index profile, documents, and key data.",
+            parameters={"symbol": "^TSX", "provider": "tmx"},
+        )
+    ],
+)
+async def info(
+    cc: CommandContext,
+    provider_choices: ProviderChoices,
+    standard_params: StandardParams,
+    extra_params: ExtraParams,
+) -> OBBject:
+    """Profile of an index, with links to its factsheet and methodology."""
+    return await OBBject.from_query(OBBQuery(**locals()))
+
+
 if not INDEX_INSTALLED:
 
     @router.command(
@@ -46,24 +65,6 @@ if not INDEX_INSTALLED:
         extra_params: ExtraParams,
     ) -> OBBject:
         """Return the S&P/TSX index universe."""
-        return await OBBject.from_query(OBBQuery(**locals()))
-
-    @router.command(
-        model="TmxIndexInfo",
-        examples=[
-            APIEx(
-                description="Index profile, documents, and key data.",
-                parameters={"symbol": "^TSX", "provider": "tmx"},
-            )
-        ],
-    )
-    async def info(
-        cc: CommandContext,
-        provider_choices: ProviderChoices,
-        standard_params: StandardParams,
-        extra_params: ExtraParams,
-    ) -> OBBject:
-        """Profile of an index, with links to its factsheet and methodology."""
         return await OBBject.from_query(OBBQuery(**locals()))
 
     @router.command(

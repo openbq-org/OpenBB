@@ -17,6 +17,25 @@ from openbb_tmx.utils.choices import cell_group
 router = Router(prefix="/fixedincome", description="TMX fixed income data.")
 
 
+@router.command(
+    model="TmxBondTrades",
+    examples=[
+        APIEx(
+            description="Reported bond trades.",
+            parameters={"cusip": "135087U28", "provider": "tmx"},
+        )
+    ],
+)
+async def trades(
+    cc: CommandContext,
+    provider_choices: ProviderChoices,
+    standard_params: StandardParams,
+    extra_params: ExtraParams,
+) -> OBBject:
+    """Every reported trade for a bond, across its full history."""
+    return await OBBject.from_query(OBBQuery(**locals()))
+
+
 if not FIXEDINCOME_INSTALLED:
 
     @router.command(
@@ -36,24 +55,6 @@ if not FIXEDINCOME_INSTALLED:
         extra_params: ExtraParams,
     ) -> OBBject:
         """Return reference data and last prices for every CIRO-designated bond."""
-        return await OBBject.from_query(OBBQuery(**locals()))
-
-    @router.command(
-        model="TmxBondTrades",
-        examples=[
-            APIEx(
-                description="Reported bond trades.",
-                parameters={"cusip": "135087U28", "provider": "tmx"},
-            )
-        ],
-    )
-    async def trades(
-        cc: CommandContext,
-        provider_choices: ProviderChoices,
-        standard_params: StandardParams,
-        extra_params: ExtraParams,
-    ) -> OBBject:
-        """Every reported trade for a bond, across its full history."""
         return await OBBject.from_query(OBBQuery(**locals()))
 
     @router.command(

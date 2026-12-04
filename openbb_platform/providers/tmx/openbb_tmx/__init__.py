@@ -90,9 +90,7 @@ tmx_provider = Provider(
         _key(
             "BondPrices", "TmxBondPrices", FIXEDINCOME_INSTALLED
         ): TmxBondPricesFetcher,
-        _key(
-            "BondTrades", "TmxBondTrades", FIXEDINCOME_INSTALLED
-        ): TmxBondTradesFetcher,
+        "TmxBondTrades": TmxBondTradesFetcher,
         _key(
             "CalendarEarnings", "TmxCalendarEarnings", EQUITY_INSTALLED
         ): TmxCalendarEarningsFetcher,
@@ -152,7 +150,7 @@ tmx_provider = Provider(
         _key(
             "IndexHistorical", "TmxIndexHistorical", INDEX_INSTALLED
         ): TmxIndexHistoricalFetcher,
-        _key("IndexInfo", "TmxIndexInfo", INDEX_INSTALLED): TmxIndexInfoFetcher,
+        "TmxIndexInfo": TmxIndexInfoFetcher,
         _key(
             "IndexSectors", "TmxIndexSectors", INDEX_INSTALLED
         ): TmxIndexSectorsFetcher,
