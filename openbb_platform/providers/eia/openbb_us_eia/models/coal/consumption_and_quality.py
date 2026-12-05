@@ -15,7 +15,7 @@ from openbb_us_eia.utils.api_query import (
 
 
 class EiaCoalConsumptionAndQualityQueryParams(EiaApiQueryParams):
-    """Consumption and Quality. Coal consumption and quality data by state and sector, including price, reciepts, heat content, sulfur content, ash content, and stocks. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/
+    """Consumption and Quality. Coal consumption and quality data by state and sector, including price, receipts, heat content, sulfur content, ash content, and stocks. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/
 
     Source: https://www.eia.gov/opendata/browser/coal/consumption-and-quality
     """
@@ -138,7 +138,7 @@ class EiaCoalConsumptionAndQualityQueryParams(EiaApiQueryParams):
 
 
 class EiaCoalConsumptionAndQualityData(EiaApiData):
-    """Consumption and Quality. Coal consumption and quality data by state and sector, including price, reciepts, heat content, sulfur content, ash content, and stocks. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/"""
+    """Consumption and Quality. Coal consumption and quality data by state and sector, including price, receipts, heat content, sulfur content, ash content, and stocks. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/"""
 
     sector: str | None = Field(
         default=None,
