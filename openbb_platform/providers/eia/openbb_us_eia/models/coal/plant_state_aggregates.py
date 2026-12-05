@@ -15,7 +15,7 @@ from openbb_us_eia.utils.api_query import (
 
 
 class EiaCoalPlantStateAggregatesQueryParams(EiaApiQueryParams):
-    """Plant State Aggregates. Coal reciepts aggregated at state-level data, including price, quantity, quality, and rank. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/
+    """Plant State Aggregates. Coal receipts aggregated at state-level data, including price, quantity, quality, and rank. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/
 
     Source: https://www.eia.gov/opendata/browser/coal/shipments/plant-state-aggregates
     """
@@ -122,7 +122,7 @@ class EiaCoalPlantStateAggregatesQueryParams(EiaApiQueryParams):
 
 
 class EiaCoalPlantStateAggregatesData(EiaApiData):
-    """Plant State Aggregates. Coal reciepts aggregated at state-level data, including price, quantity, quality, and rank. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/"""
+    """Plant State Aggregates. Coal receipts aggregated at state-level data, including price, quantity, quality, and rank. Source: EIA Form 7A and MSHA Form 7000-2. Interactive browser: https://www.eia.gov/coal/data/browser/"""
 
     coal_rank: str | None = Field(
         default=None,
