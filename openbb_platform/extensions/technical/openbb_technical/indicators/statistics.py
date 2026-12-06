@@ -378,7 +378,8 @@ def _stats_block(returns, periods_per_year: int, rf_per_period: float) -> dict:
     else:
         sortino = None
     cum = (1.0 + clean).cumprod()
-    peak = cum.cummax()
+    # The starting value (1.0, the price before the first return) is a peak too.
+    peak = cum.cummax().clip(lower=1.0)
     dd = cum / peak - 1.0
     max_dd = float(dd.min())
     ann_return = (float(cum.iloc[-1]) ** (periods_per_year / len(clean))) - 1.0
