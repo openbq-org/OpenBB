@@ -271,7 +271,7 @@ def cci(params: CciQueryParams) -> OBBject[list[CciData]]:
 
     validate_data(params.data, [params.length])
     df = basemodel_to_df(params.data, index=params.index)
-    series = df.ta.cci(length=params.length, scalar=params.scalar)
+    series = df.ta.cci(length=params.length, c=params.scalar)
     out = (
         pd.DataFrame({"cci": series})
         .dropna()
