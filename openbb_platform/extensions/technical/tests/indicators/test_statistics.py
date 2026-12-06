@@ -254,6 +254,30 @@ class TestReturnsStats:
         assert params.window is None
         assert params.risk_free_rate == 0.0
 
+    def test_max_drawdown_measured_from_first_close(self):
+        # Closes 100 -> 90 -> 80 -> 85 -> 88 peak at the first close, so the worst
+        # drawdown is 80 / 100 - 1 = -20%, as the drawdown endpoint reports.
+        close = np.array([100.0, 90.0, 80.0, 85.0, 88.0])
+        df = pd.DataFrame(
+            {
+                "open": close,
+                "high": close,
+                "low": close,
+                "close": close,
+                "volume": np.arange(len(close)),
+            },
+            index=pd.date_range(
+                "2021-01-01", periods=len(close), freq="D", name="date"
+            ),
+        )
+        records = df_to_basemodel(df.reset_index())
+        row = returns_stats(ReturnsStatsQueryParams(data=records)).results[0]
+        assert row.max_drawdown == pytest.approx(-0.20)
+        dd = drawdown(DrawdownQueryParams(data=records)).results
+        assert row.max_drawdown == pytest.approx(min(r.drawdown for r in dd))
+        ann_return = (88.0 / 100.0) ** (252 / 4) - 1.0
+        assert row.calmar == pytest.approx(ann_return / 0.20)
+
 
 class TestStationarity:
     def test_random_walk_is_non_stationary(self, random_walk_records):
@@ -467,3 +491,8 @@ class TestStatsBlockHelper:
         block = _stats_block(pd.Series(dtype="float64"), 252, 0.0)
         assert block["mean_return"] is None
         assert block["sharpe"] is None
+
+    def test_loss_on_first_return_counts_as_drawdown(self):
+        block = _stats_block(pd.Series([-0.05, 0.10]), 252, 0.0)
+        assert block["max_drawdown"] == pytest.approx(-0.05)
+        assert block["calmar"] is not None
