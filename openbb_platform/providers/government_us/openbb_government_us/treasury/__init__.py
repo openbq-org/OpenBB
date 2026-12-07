@@ -14,6 +14,9 @@ from openbb_government_us.treasury.models.daily_treasury_statement import (
     DailyTreasuryStatementFetcher,
 )
 from openbb_government_us.treasury.models.debt_to_penny import DebtToPennyFetcher
+from openbb_government_us.treasury.models.rates_of_exchange import (
+    RatesOfExchangeFetcher,
+)
 from openbb_government_us.treasury.models.treasury_auctions import (
     UsTreasuryAuctionsFetcher,
 )
@@ -50,11 +53,13 @@ us_treasury_provider = Provider(
     description="""Data published by the U.S. Department of the Treasury -
 auction announcements and results from TreasuryDirect, plus FiscalData API
 datasets covering the debt to the penny, the Daily Treasury Statement,
-upcoming and historical marketable securities auctions, and the Treasury
-Bulletin. All sources are public and keyless.""",
+upcoming and historical marketable securities auctions, the Treasury
+reporting rates of exchange, and the Treasury Bulletin. All sources are
+public and keyless.""",
     fetcher_dict={
         "DailyTreasuryStatement": DailyTreasuryStatementFetcher,
         "DebtToPenny": DebtToPennyFetcher,
+        "RatesOfExchange": RatesOfExchangeFetcher,
         "TreasuryAuctionResults": TreasuryAuctionResultsFetcher,
         "TreasuryAuctions": UsTreasuryAuctionsFetcher,
         "TreasuryBillOfferings": TreasuryBillOfferingsFetcher,

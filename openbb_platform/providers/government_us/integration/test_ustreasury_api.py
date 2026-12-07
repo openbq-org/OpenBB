@@ -36,6 +36,24 @@ def test_ustreasury_debt_to_penny(params, headers):
         {"provider": "us_treasury"},
         {
             "provider": "us_treasury",
+            "country": "Canada",
+            "currency": "Dollar",
+            "start_date": "2020-01-01",
+        },
+    ],
+)
+@pytest.mark.integration
+def test_ustreasury_rates_of_exchange(params, headers):
+    """GET /rates_of_exchange."""
+    assert _get("rates_of_exchange", params, headers).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"provider": "us_treasury"},
+        {
+            "provider": "us_treasury",
             "table": "deposits_withdrawals_operating_cash",
             "start_date": "2025-06-01",
             "end_date": "2025-06-30",

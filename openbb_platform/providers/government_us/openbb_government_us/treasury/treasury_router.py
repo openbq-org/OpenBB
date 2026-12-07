@@ -67,6 +67,31 @@ async def debt_to_penny(
 
 
 @router.command(
+    model="RatesOfExchange",
+    examples=[
+        APIEx(parameters={"provider": "us_treasury"}),
+        APIEx(
+            description="Get the rate history for a single currency.",
+            parameters={
+                "country": "Canada",
+                "currency": "Dollar",
+                "start_date": "2020-01-01",
+                "provider": "us_treasury",
+            },
+        ),
+    ],
+)
+async def rates_of_exchange(
+    cc: CommandContext,
+    provider_choices: ProviderChoices,
+    standard_params: StandardParams,
+    extra_params: ExtraParams,
+) -> OBBject:
+    """Get the U.S. Treasury's official foreign-currency exchange rates, used by federal agencies for reporting."""
+    return await OBBject.from_query(OpenBBQuery(**locals()))
+
+
+@router.command(
     model="DailyTreasuryStatement",
     examples=[
         APIEx(parameters={"provider": "us_treasury"}),
