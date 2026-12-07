@@ -1,6 +1,7 @@
 """SEC Frames Utilities."""
 
 import asyncio
+import math
 from collections import defaultdict
 from datetime import date, datetime
 from warnings import warn
@@ -131,14 +132,50 @@ def _enrich_entry(item: dict) -> dict:
     return item
 
 
-def _dedup_latest_filed(records: list[dict]) -> list[dict]:
-    """Keep the most recently filed value per (symbol, unit, period, span).
+_PROXY_FORM_PREFIXES = ("DEF", "PRE")
+
+
+def _is_proxy_form(form: object) -> bool:
+    """Return True for SEC proxy-statement forms (e.g. DEF 14A, DEFR14A)."""
+    return isinstance(form, str) and form.strip().upper().startswith(
+        _PROXY_FORM_PREFIXES
+    )
+
+
+def _is_scale_conflict(
+    earlier_val: object, later_val: object, factor: int = 1000
+) -> bool:
+    """Return True when two non-zero values differ in magnitude by exact ``factor``."""
+    if (
+        isinstance(earlier_val, bool)
+        or isinstance(later_val, bool)
+        or not isinstance(earlier_val, (int, float))
+        or not isinstance(later_val, (int, float))
+    ):
+        return False
+    a = abs(float(earlier_val))
+    b = abs(float(later_val))
+    if a == 0.0 or b == 0.0 or not (math.isfinite(a) and math.isfinite(b)):
+        return False
+    lo, hi = (a, b) if a <= b else (b, a)
+    return math.isclose(hi, factor * lo, rel_tol=1e-9, abs_tol=0.0)
+
+
+def _dedup_latest_filed(
+    records: list[dict], *, as_first_reported: bool = False
+) -> list[dict]:
+    """Deduplicate re-reported concept values per (symbol, unit, period, span).
 
     A single concept is re-reported across successive filings (originals,
-    restatements, prior-period comparatives). The latest filing wins so the
-    reference value is used rather than an early estimate or a stale comparative.
+    restatements, prior-period comparatives). By default, the latest
+    non-proxy filing wins so reference restatements are used, while proxy
+    statements (e.g. DEF 14A) never overwrite periodic filings and later
+    reports differing by an exact 1000x scaling factor are rejected in favor
+    of the earlier figure with ``scale_conflict=True``. Passing
+    ``as_first_reported=True`` returns the earliest filed value for
+    point-in-time analysis.
     """
-    best: dict[tuple, dict] = {}
+    grouped: dict[tuple, list[dict]] = defaultdict(list)
     for r in records:
         key = (
             r.get("symbol"),
@@ -147,11 +184,42 @@ def _dedup_latest_filed(records: list[dict]) -> list[dict]:
             r.get("end"),
             r.get("span"),
         )
-        cur = best.get(key)
-        rank = (r.get("filed", ""), r.get("accn", ""))
-        if cur is None or rank > (cur.get("filed", ""), cur.get("accn", "")):
-            best[key] = r
-    return list(best.values())
+        grouped[key].append(r)
+
+    out: list[dict] = []
+    for items in grouped.values():
+        ordered = sorted(
+            items,
+            key=lambda r: (
+                r.get("filed", ""),
+                _is_proxy_form(r.get("form")),
+                r.get("accn", ""),
+            ),
+        )
+        non_proxy = [r for r in ordered if not _is_proxy_form(r.get("form"))]
+        candidates = non_proxy if non_proxy else ordered
+
+        if as_first_reported:
+            out.append(dict(candidates[0]))
+            continue
+
+        chosen = candidates[0]
+        scale_conflict = False
+        for cand in candidates[1:]:
+            if _is_scale_conflict(chosen.get("val"), cand.get("val")):
+                scale_conflict = True
+                continue
+            chosen = cand
+
+        if not scale_conflict and non_proxy and len(ordered) > len(non_proxy):
+            scale_conflict = any(
+                _is_scale_conflict(chosen.get("val"), p.get("val"))
+                for p in ordered
+                if _is_proxy_form(p.get("form"))
+            )
+
+        out.append({**chosen, "scale_conflict": True} if scale_conflict else chosen)
+    return out
 
 
 def _derive_standalone_quarters(records: list[dict]) -> list[dict]:
@@ -274,6 +342,11 @@ async def get_frame(
 
     The xbrl/frames API aggregates one fact for each reporting entity
     that is last filed that most closely fits the calendrical period requested.
+    Note that SEC's frames endpoint is strictly latest-filed across all form
+    types (including later proxy statements such as DEF 14A, which occasionally
+    carry 1000x unit-scaling discrepancies relative to the original 10-K/10-Q).
+    For point-in-time or scale-guarded values per symbol, use ``get_concept``
+    (with optional ``as_first_reported=True``).
 
     This API supports for annual, quarterly and instantaneous data:
 
@@ -312,6 +385,9 @@ async def get_frame(
         The function will automatically attempt to retrieve the data if the initial fiscal quarter request fails.
     use_cache: bool
         Whether to use cache for the request. Defaults to True.
+    as_first_reported: bool
+        When True, keep the earliest filed value per period for point-in-time
+        analysis instead of the latest-filed value. Defaults to False.
 
     Returns
     -------
@@ -408,6 +484,7 @@ async def get_concept(
     calendar_period: CALENDAR_PERIODS | None = None,
     taxonomy: TAXONOMIES | None = "us-gaap",
     use_cache: bool = True,
+    as_first_reported: bool = False,
 ) -> dict:
     """Return all the XBRL disclosures from a single company (CIK) Concept (a taxonomy and tag) into a single JSON file.
 
@@ -436,6 +513,9 @@ async def get_concept(
         The taxonomy to use. Defaults to "us-gaap".
     use_cache: bool
         Whether to use cache for the request. Defaults to True.
+    as_first_reported: bool
+        When True, keep the earliest filed value per period for point-in-time
+        analysis instead of the latest-filed value. Defaults to False.
 
     Returns
     -------
@@ -494,9 +574,13 @@ async def get_concept(
     if not results:
         raise EmptyDataError(f"{messages}")
 
-    # Dedup re-reported values (latest filing wins), then reduce cumulative
-    # year-to-date figures to standalone quarters (deriving Q4 = FY - 9-month).
-    parsed = _dedup_latest_filed([_enrich_entry(r) for r in results])
+    # Dedup re-reported values (latest non-proxy filing wins, or earliest if
+    # as_first_reported=True, guarding against 1000x scaling conflicts), then
+    # reduce cumulative year-to-date figures to standalone quarters.
+    parsed = _dedup_latest_filed(
+        [_enrich_entry(r) for r in results],
+        as_first_reported=as_first_reported,
+    )
     parsed.extend(_derive_standalone_quarters(parsed))
 
     final = _select_periods(parsed, year, calendar_period)

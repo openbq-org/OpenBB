@@ -1117,3 +1117,179 @@ def test_get_concept_offcalendar_filer_aligned_by_frame():
     assert len(q2["data"]) == 1
     assert q2["data"][0]["end"] == "2026-07-31"
     assert q2["data"][0]["calendar_period"] == "Q2"
+
+
+def test_dedup_rejects_1000x_later_filing_and_flags_conflict():
+    """A later filing differing by exact 1000x never overwrites the earlier report."""
+    base = {
+        "symbol": "TST",
+        "unit": "USD",
+        "start": "2022-01-01",
+        "end": "2022-12-31",
+        "span": "annual",
+        "form": "10-K",
+    }
+    records = [
+        {**base, "filed": "2023-03-01", "accn": "0001-23-0001", "val": 249_624_000},
+        {
+            **base,
+            "filed": "2025-03-01",
+            "accn": "0001-25-0001",
+            "form": "10-K/A",
+            "val": 249_624,
+        },
+        # Sign-flipped 1000x conflict (e.g. -196.445M -> +196.445B)
+        {
+            **base,
+            "symbol": "FLIP",
+            "filed": "2023-03-01",
+            "accn": "0002-23-0001",
+            "val": -196_445_000,
+        },
+        {
+            **base,
+            "symbol": "FLIP",
+            "filed": "2026-04-01",
+            "accn": "0002-26-0001",
+            "form": "10-K/A",
+            "val": 196_445_000_000,
+        },
+        # Legitimate non-1000x restatement must still win.
+        {
+            **base,
+            "symbol": "OK",
+            "filed": "2023-03-01",
+            "accn": "0003-23-0001",
+            "val": 100_000,
+        },
+        {
+            **base,
+            "symbol": "OK",
+            "filed": "2024-03-01",
+            "accn": "0003-24-0001",
+            "form": "10-K/A",
+            "val": 105_000,
+        },
+    ]
+    by_sym = {r["symbol"]: r for r in fr._dedup_latest_filed(records)}
+    assert by_sym["TST"]["val"] == 249_624_000
+    assert by_sym["TST"]["scale_conflict"] is True
+    assert by_sym["FLIP"]["val"] == -196_445_000
+    assert by_sym["FLIP"]["scale_conflict"] is True
+    assert by_sym["OK"]["val"] == 105_000
+    assert "scale_conflict" not in by_sym["OK"]
+
+
+def test_dedup_prefers_periodic_over_proxy_form():
+    """Proxy statements (DEF 14A / DEFR14A) never overwrite periodic filings."""
+    base = {
+        "symbol": "PRX",
+        "unit": "USD",
+        "start": "2022-01-01",
+        "end": "2022-12-31",
+        "span": "annual",
+    }
+    records = [
+        {
+            **base,
+            "filed": "2023-02-20",
+            "accn": "a1",
+            "form": "10-K",
+            "val": 249_624_000,
+        },
+        {
+            **base,
+            "filed": "2024-02-20",
+            "accn": "a2",
+            "form": "10-K/A",
+            "val": 250_000_000,
+        },
+        {
+            **base,
+            "filed": "2026-04-15",
+            "accn": "a3",
+            "form": "DEFR14A",
+            "val": 250_000,
+        },
+        # Proxy-only concept still resolves when no periodic filing exists.
+        {
+            **base,
+            "symbol": "PROXYONLY",
+            "filed": "2026-04-15",
+            "accn": "b1",
+            "form": "DEF 14A",
+            "val": 12_345,
+        },
+    ]
+    by_sym = {r["symbol"]: r for r in fr._dedup_latest_filed(records)}
+    assert by_sym["PRX"]["val"] == 250_000_000
+    assert by_sym["PRX"]["form"] == "10-K/A"
+    assert by_sym["PRX"]["scale_conflict"] is True
+    assert by_sym["PROXYONLY"]["val"] == 12_345
+
+
+def test_get_concept_as_first_reported_mode():
+    """as_first_reported=True keeps the earliest filed periodic value."""
+    resp = {
+        "cik": 19584,
+        "taxonomy": "us-gaap",
+        "tag": "NetIncomeLoss",
+        "label": "Net Income Loss",
+        "description": "d",
+        "entityName": "Chemed Corp",
+        "units": {
+            "USD": [
+                {
+                    "fy": 2022,
+                    "fp": "FY",
+                    "form": "10-K",
+                    "filed": "2023-02-28",
+                    "start": "2022-01-01",
+                    "end": "2022-12-31",
+                    "val": 249_624_000,
+                    "accn": "0001562762-23-000057",
+                },
+                {
+                    "fy": 2022,
+                    "fp": "FY",
+                    "form": "10-K",
+                    "filed": "2024-02-28",
+                    "start": "2022-01-01",
+                    "end": "2022-12-31",
+                    "val": 251_000_000,
+                    "accn": "0001562762-24-000012",
+                },
+                {
+                    "fy": 2022,
+                    "fp": "FY",
+                    "form": "DEF 14A",
+                    "filed": "2026-04-01",
+                    "start": "2022-01-01",
+                    "end": "2022-12-31",
+                    "val": 251_000,
+                    "accn": "0001562762-26-000052",
+                },
+            ]
+        },
+    }
+
+    async def _symbol_map(ticker, *a, **k):
+        return "0000019584"
+
+    async def _fetch(url, use_cache, persist):
+        return resp
+
+    with (
+        patch.object(fr, "symbol_map", _symbol_map),
+        patch.object(fr, "fetch_data", _fetch),
+    ):
+        latest = asyncio.run(fr.get_concept("CHE", fact="NetIncomeLoss", year=2022))
+        pit = asyncio.run(
+            fr.get_concept(
+                "CHE", fact="NetIncomeLoss", year=2022, as_first_reported=True
+            )
+        )
+    assert latest["data"][0]["val"] == 251_000_000
+    assert latest["data"][0]["scale_conflict"] is True
+    assert pit["data"][0]["val"] == 249_624_000
+    assert pit["data"][0]["filed"] == "2023-02-28"

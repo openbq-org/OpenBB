@@ -124,3 +124,43 @@ class TestCompareCompanyFacts:
     def test_transform_data_empty_raises(self):
         with pytest.raises(EmptyDataError):
             SecCompareCompanyFactsFetcher.transform_data(types.SimpleNamespace(), {})
+
+    def test_extract_forwards_as_first_reported(self, monkeypatch):
+        seen = {}
+
+        async def _fake_get_concept(**kwargs):
+            seen.update(kwargs)
+            return {"metadata": {}, "data": [{"cik": 1, "val": 100, "accn": "a"}]}
+
+        monkeypatch.setattr("openbb_sec.utils.frames.get_concept", _fake_get_concept)
+        qp = SecCompareCompanyFactsFetcher.transform_query(
+            {
+                "symbol": "AAPL",
+                "fact": "NetIncomeLoss",
+                "year": 2022,
+                "as_first_reported": True,
+            }
+        )
+        assert qp.as_first_reported is True
+        _run(SecCompareCompanyFactsFetcher.aextract_data(qp, None))
+        assert seen["as_first_reported"] is True
+
+    def test_transform_data_preserves_scale_conflict(self):
+        data = {
+            "metadata": {"AAPL": {}},
+            "data": [
+                {
+                    "cik": 19584,
+                    "val": 249_624_000,
+                    "accn": "0001562762-23-000057",
+                    "entityName": "Chemed Corp",
+                    "fact": "NetIncomeLoss",
+                    "scale_conflict": True,
+                }
+            ],
+        }
+        res = SecCompareCompanyFactsFetcher.transform_data(
+            types.SimpleNamespace(), data
+        )
+        assert res.result[0].value == 249_624_000
+        assert res.result[0].scale_conflict is True
