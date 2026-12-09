@@ -1071,33 +1071,38 @@ class TestOptionsChains:
         assert set(result.result.option_type) == {"call", "put"}
         assert result.result.dte
 
-    def test_transform_parses_digit_bearing_roots(self, raw_options_chain):
-        """Roots containing digits, like B1SPY, still parse from the fixed suffix."""
+    def test_transform_normalizes_digit_bearing_roots(self, raw_options_chain):
+        """Prefixed roots parse, keep unique rows, and normalize the underlying."""
         rows = raw_options_chain["data"]["options"]
-        digit_root = dict(rows[0])
-        digit_root["option"] = "B1" + rows[0]["option"]
-        raw_options_chain["data"]["options"] = [*rows, digit_root]
+        duplicate = dict(rows[0])
+        duplicate["option"] = "B1" + rows[0]["option"]
+        unique = dict(rows[0])
+        unique["option"] = "B1" + rows[0]["option"][:-8] + "99999999"
+        raw_options_chain["data"]["options"] = [*rows, duplicate, unique]
 
         query = CboeOptionsChainsFetcher.transform_query({"symbol": "CLX"})
         result = CboeOptionsChainsFetcher.transform_data(query, raw_options_chain)
 
+        assert duplicate["option"] not in result.result.contract_symbol
+        assert unique["option"] in result.result.contract_symbol
+        assert set(result.result.underlying_symbol) == {"CLX"}
+        assert len(result.result.contract_symbol) == len(rows) + 1
+
         parsed = {
-            symbol: (expiration, strike, option_type, underlying)
-            for symbol, expiration, strike, option_type, underlying in zip(
+            symbol: (expiration, strike, option_type)
+            for symbol, expiration, strike, option_type in zip(
                 result.result.contract_symbol,
                 result.result.expiration,
                 result.result.strike,
                 result.result.option_type,
-                result.result.underlying_symbol,
             )
         }
         base = parsed[rows[0]["option"]]
-        derived = parsed[digit_root["option"]]
+        derived = parsed[unique["option"]]
 
         assert derived[0] == base[0]
-        assert derived[1] == base[1]
+        assert derived[1] == 99999.999
         assert derived[2] == base[2]
-        assert derived[3] == "B1CLX"
 
     def test_transform_skips_non_occ_contracts(self, raw_options_chain):
         """Rows that are not OCC option symbols are skipped."""

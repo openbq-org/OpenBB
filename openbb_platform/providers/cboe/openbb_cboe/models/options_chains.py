@@ -178,10 +178,13 @@ class CboeOptionsChainsFetcher(
                 "No valid OCC option symbols found in the Cboe response."
             )
 
+        requested_symbol = str(query.symbol).strip().upper()
         contract_symbols = options_df["contract_symbol"].astype(str)
+        roots = contract_symbols.str.slice(0, -15)
         option_df_index = DataFrame(
             {
-                "underlying_symbol": contract_symbols.str.slice(0, -15),
+                "underlying_symbol": requested_symbol,
+                "root_symbol": roots,
                 "expiration": contract_symbols.str.slice(-15, -9),
                 "option_type": contract_symbols.str.slice(-9, -8).replace(
                     {"C": "call", "P": "put"}
@@ -192,6 +195,32 @@ class CboeOptionsChainsFetcher(
         option_df_index["expiration"] = DatetimeIndex(
             option_df_index["expiration"], yearfirst=True
         ).astype(str)
+
+        # Some Cboe payloads include prefixed duplicates such as B1SPY... next
+        # to the canonical SPY... contract. Keep non-duplicate prefixed rows
+        # (they may be adjusted contracts), but drop exact duplicates of the
+        # requested root and normalize the underlying for every remaining row.
+        contract_keys = list(
+            zip(
+                option_df_index["expiration"],
+                option_df_index["option_type"],
+                option_df_index["strike"],
+            )
+        )
+        exact_keys = {
+            key for key, root in zip(contract_keys, roots) if root == requested_symbol
+        }
+        prefixed_duplicate = [
+            root != requested_symbol
+            and root.endswith(requested_symbol)
+            and key in exact_keys
+            for root, key in zip(roots, contract_keys)
+        ]
+        if any(prefixed_duplicate):
+            keep = [not duplicate for duplicate in prefixed_duplicate]
+            option_df_index = option_df_index.loc[keep].reset_index(drop=True)
+            options_df = options_df.loc[keep].reset_index(drop=True)
+        option_df_index = option_df_index.drop(columns=["root_symbol"])
 
         quotes = option_df_index.join(options_df)
         eastern = ZoneInfo("America/New_York")
