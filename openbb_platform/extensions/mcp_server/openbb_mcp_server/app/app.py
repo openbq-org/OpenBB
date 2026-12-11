@@ -42,6 +42,7 @@ from openbb_mcp_server.app.artifacts import (
 from openbb_mcp_server.app.auth import get_auth_provider
 from openbb_mcp_server.app.cli_tools import register_cli_tools
 from openbb_mcp_server.app.discovery import OpenBBToolCatalog
+from openbb_mcp_server.app.empty_results import EmptyResultMiddleware
 from openbb_mcp_server.app.pipeline import register_pipeline_tool
 from openbb_mcp_server.models.category_index import CategoryIndex
 from openbb_mcp_server.models.mcp_config import (
@@ -583,6 +584,11 @@ def create_mcp_server(
     for _, tool in route_tools:
         tool.parameters = expose_choices(tool.parameters, tool_names)
     mcp.add_middleware(ChartArtifactMiddleware())
+    mcp.add_middleware(
+        EmptyResultMiddleware(
+            {tool.name for _, tool in route_tools if tool.output_schema is not None}
+        )
+    )
 
     all_registered = category_index.all_tool_names()
     if not settings.enable_tool_discovery and all_registered:
