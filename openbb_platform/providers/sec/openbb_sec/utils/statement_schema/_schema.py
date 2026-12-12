@@ -37,6 +37,7 @@ from openbb_sec.utils.statement_schema._types import (
     SEMI_ANNUAL_FORMS,
     CompanyType,
     Frequency,
+    PointInTimeFacts,
     PreliminaryFacts,
     RowDef,
     RowResult,
@@ -45,6 +46,7 @@ from openbb_sec.utils.statement_schema._types import (
     StatementResult,
     ValidationWarning,
     _tolerance,
+    pit_cutoffs,
 )
 
 # CECL provision reconstruction: filers such as Bank of America report a single
@@ -59,6 +61,37 @@ _PROVISION_FUNDED_SOURCES = (
     "ProvisionForLoanLossesExpensed",
 )
 _UNFUNDED_PROVISION_TAG = "OffBalanceSheetCreditLossLiabilityCreditLossExpenseReversal"
+
+
+def _pit_facts(
+    facts: dict[str, Any],
+    ref_map: dict[str, str],
+    annual_ref_map: dict[str, str] | None,
+) -> PointInTimeFacts:
+    # A quarter may rely on the annual filing for Q4. Apply the cutoff before
+    # scaling, tag selection and imputation so none can use a later disclosure.
+    cutoffs = {**(annual_ref_map or {}), **ref_map}
+    view = PointInTimeFacts()
+    view.cutoffs = cutoffs
+    for ns, concepts in facts.items():
+        # Cover-page counts use the filing date rather than a fiscal period end.
+        if ns == "dei":
+            view[ns] = concepts
+            continue
+        view[ns] = {}
+        for tag, data in concepts.items():
+            units = {
+                unit: [
+                    entry
+                    for entry in entries
+                    if entry.get("filed")
+                    and entry["filed"] <= cutoffs.get(entry.get("end"), "")
+                ]
+                for unit, entries in data.get("units", {}).items()
+            }
+            view[ns][tag] = {**data, "units": units}
+    view.update(rescaled_facts(view))
+    return view
 
 
 class StatementSchema:
@@ -203,7 +236,9 @@ class StatementSchema:
         facts: dict[str, Any], include_preliminary: bool, pit_mode: bool
     ) -> dict[str, Any]:
         """Return facts restated at each filer's scale, in the preliminary view when preliminary data is requested."""
-        if not isinstance(facts, (ScaledFacts, PreliminaryFacts)):
+        if isinstance(facts, PointInTimeFacts):
+            return facts
+        if not pit_mode and not isinstance(facts, (ScaledFacts, PreliminaryFacts)):
             facts = rescaled_facts(facts)
 
         if not include_preliminary or (
@@ -300,7 +335,7 @@ class StatementSchema:
                 pit_mode=pit_mode,
             )
 
-        if statement == "balance_sheet":
+        if statement == "balance_sheet" and not pit_mode:
             ref_filed_map = dict(ref_filed_map)
 
             for anchor_tag in ("total_assets", "total_liabilities_and_equity"):
@@ -324,6 +359,9 @@ class StatementSchema:
                 include_preliminary=include_preliminary,
                 pit_mode=pit_mode,
             )
+
+        if pit_mode and not isinstance(facts, PointInTimeFacts):
+            facts = _pit_facts(facts, ref_filed_map, annual_ref_map)
 
         apply_cf_sign = statement == "cash_flow"
 
@@ -443,13 +481,16 @@ class StatementSchema:
             bop_row = tag_map.get("cash_at_beginning_of_period")
 
             if eop_row and bop_row:
+                cutoffs = pit_cutoffs(facts)
                 sorted_dates = sorted(filing_dates)
 
                 for i, date in enumerate(sorted_dates):
                     if i > 0:
                         prev_date = sorted_dates[i - 1]
                         prev_val = eop_row.values.get(prev_date)
-                        if prev_val is not None:
+                        if prev_val is not None and cutoffs.get(
+                            prev_date, ""
+                        ) <= cutoffs.get(date, ""):
                             bop_row.values[date] = prev_val
                             bop_row.sources[date] = (
                                 f"derived: cash_at_end_of_period({prev_date})"
@@ -746,6 +787,9 @@ class StatementSchema:
             else None
         )
 
+        if pit_mode:
+            facts = _pit_facts(facts, shared_ref_map, annual_ref_map)
+
         results: dict[str, StatementResult] = {}
         cross_identities: dict[str, dict[str, float]] = {}
 
@@ -824,7 +868,7 @@ class StatementSchema:
         if frequency == "quarterly":
             if annual_results is None:
                 annual_results = self.extract_all(
-                    facts,
+                    company_facts if pit_mode else facts,
                     frequency="annual",
                     company_type=company_type,
                     skip_imputation=skip_imputation,
@@ -833,9 +877,21 @@ class StatementSchema:
                 )
 
             for stmt in _STMTS:
+                annual = annual_results[stmt]
+                if pit_mode and annual_ref_map:
+                    # A Q4 release can precede the full annual filing.
+                    annual = dataclasses.replace(
+                        annual,
+                        dates=[
+                            d
+                            for d in annual.dates
+                            if annual_ref_map.get(d, "")
+                            <= pit_cutoffs(facts).get(d, "")
+                        ],
+                    )
                 reconcile_fiscal_year_ends(
                     results[stmt],
-                    annual_results[stmt],
+                    annual,
                     {rd.tag for rd in self.get_rows(stmt, company_type)},
                     facts,
                     currency,

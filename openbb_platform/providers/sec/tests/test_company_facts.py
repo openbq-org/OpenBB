@@ -98,6 +98,137 @@ def create_mock_facts(entries: list):
     return {"cik": "0000000000", "entityName": "Mock Company Inc.", "facts": facts}
 
 
+@pytest.mark.parametrize("form", ["10-K/A", "10-K"])
+def test_pit_excludes_later_disclosures(form):
+    end = "2023-12-31"
+    period = {"start": "2023-01-01", "end": end}
+    original = [
+        {**period, "tag": "Revenues", "val": 1000},
+        {**period, "tag": "OperatingIncomeLoss", "val": 150},
+        {**period, "tag": "NetIncomeLoss", "val": 100},
+        {"end": end, "tag": "Assets", "val": 2000},
+    ]
+    later = {**period, "form": form, "filed": "2024-04-15"}
+    facts = create_mock_facts(
+        original
+        + [
+            {**later, "tag": "Revenues", "val": 1100},
+            {**later, "tag": "ResearchAndDevelopmentExpense", "val": 87},
+            {
+                "end": end,
+                "tag": "DeferredIncomeTaxAssetsNet",
+                "val": 50,
+                "form": form,
+                "filed": later["filed"],
+            },
+        ]
+    )
+    snapshot = resolve_company_facts(
+        create_mock_facts(original), period="annual", pit_mode=True
+    )
+    pit = resolve_company_facts(facts, period="annual", pit_mode=True)
+    assert pit.income_statement == snapshot.income_statement
+    assert pit.balance_sheet == snapshot.balance_sheet
+    assert pit.cash_flow == snapshot.cash_flow
+    latest = resolve_company_facts(facts, period="annual")
+    assert _val(latest.income_statement, "rd_expense", end)[0] == 87
+    assert _val(latest.balance_sheet, "noncurrent_deferred_tax_assets", end)[0] == 50
+
+
+def test_pit_quarterly_ytd(schema):
+    q1, q2 = "2023-03-31", "2023-06-30"
+    period = {"start": "2023-01-01", "form": "10-Q"}
+    facts = create_mock_facts(
+        [
+            {**period, "tag": "Revenues", "end": q1, "val": 100},
+            {**period, "tag": "Revenues", "start": "2023-04-01", "end": q2, "val": 120},
+            {**period, "tag": "NetIncomeLoss", "end": q1, "val": 10},
+            {**period, "tag": "NetIncomeLoss", "end": q2, "val": 22},
+            {**period, "tag": "ResearchAndDevelopmentExpense", "end": q1, "val": 5},
+            {
+                **period,
+                "tag": "ResearchAndDevelopmentExpense",
+                "end": q2,
+                "val": 14,
+                "form": "10-Q/A",
+                "filed": "2023-09-01",
+            },
+        ]
+    )
+    result = schema.extract(
+        facts,
+        "income_statement",
+        frequency="quarterly",
+        pit_mode=True,
+        filing_dates={q1, q2},
+        skip_imputation=True,
+    )
+    values = {row.tag: row.values for row in result.rows}
+    assert values["net_income"][q2] == 12
+    assert values["rd_expense"] == {q1: 5}
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_pit_prior_period_filed_after_current_period(schema, late):
+    q1, q2 = "2023-03-31", "2023-06-30"
+    filed = "2023-11-10" if late else "2023-05-10"
+    cash = "CashAndCashEquivalentsAtCarryingValue"
+    facts = create_mock_facts(
+        [
+            {
+                "tag": "NetIncomeLoss",
+                "start": "2023-01-01",
+                "end": q1,
+                "val": 10,
+                "form": "10-Q",
+                "filed": filed,
+            },
+            {
+                "tag": "NetIncomeLoss",
+                "start": "2023-01-01",
+                "end": q2,
+                "val": 22,
+                "form": "10-Q",
+            },
+            {"tag": cash, "end": q1, "val": 100, "form": "10-Q", "filed": filed},
+            {"tag": cash, "end": q2, "val": 120, "form": "10-Q"},
+        ]
+    )
+    result = schema.extract(
+        facts, "cash_flow", frequency="quarterly", filing_dates={q1, q2}, pit_mode=True
+    )
+    values = {row.tag: row.values.get(q2) for row in result.rows}
+    assert values.get("net_income") == (None if late else 12)
+    assert values.get("cash_at_beginning_of_period") == (None if late else 100)
+    assert values.get("net_change_in_cash") == (None if late else 20)
+
+
+def test_pit_quarter_precedes_annual_filing():
+    end = "2023-12-31"
+    entries = []
+    for start, form, filed, assets in [
+        ("2023-10-01", "10-Q", "2024-01-30", 2010),
+        ("2023-01-01", "10-K", "2024-02-20", 2100),
+    ]:
+        common = {"end": end, "form": form, "filed": filed}
+        entries.extend(
+            [
+                {**common, "tag": "Assets", "val": assets},
+                {**common, "tag": "Revenues", "start": start, "val": 110},
+                {**common, "tag": "NetIncomeLoss", "start": start, "val": 11},
+            ]
+        )
+    result = resolve_company_facts(
+        create_mock_facts(entries), period="both", pit_mode=True
+    )
+    assets = {
+        r["frequency"]: r["value"]
+        for r in result.balance_sheet
+        if r["tag"] == "total_assets"
+    }
+    assert assets == {"annual": 2100, "quarterly": 2010}
+
+
 def test_company_type_detection(schema):
     industrial = create_mock_facts(
         [{"tag": "CostOfGoodsAndServicesSold", "val": 100, "end": "2023-12-31"}]

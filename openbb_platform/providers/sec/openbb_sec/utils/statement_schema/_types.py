@@ -51,6 +51,17 @@ class ScaledFacts(dict):
     """Company facts with dollar and share values restated at each filer's scale."""
 
 
+class PointInTimeFacts(ScaledFacts):
+    """Facts restricted to each period's reference filing."""
+
+    cutoffs: dict[str, str]
+
+
+def pit_cutoffs(facts: dict | None) -> dict[str, str]:
+    """Return filing dates for checking availability across periods."""
+    return facts.cutoffs if isinstance(facts, PointInTimeFacts) else {}
+
+
 class PreliminaryFacts(dict):
     """Company facts in which only 8-K entries eligible as preliminary data keep their form."""
 

@@ -1398,6 +1398,29 @@ class TestRescaledFacts:
         assert value == expected
         assert type(value) is type(expected)
 
+    @pytest.mark.parametrize(
+        "other_filed,expected", [("2018-05-01", 351_900_000), ("2019-05-01", 351.9)]
+    )
+    def test_pit_cover_page_scale(self, other_filed, expected):
+        end = "2018-12-31"
+        filed = "2019-02-21"
+        entry = _entry(end, "2018-01-01", filed=filed, val=351.9, accn="x")
+        facts = _facts(
+            [
+                ("us-gaap", _SHARES, "shares", [entry]),
+                _cover(("x", filed, 350 * _M), ("y", other_filed, 352 * _M)),
+            ]
+        )
+        result = StatementSchema().extract(
+            facts,
+            "income_statement",
+            filing_dates={end},
+            pit_mode=True,
+            skip_imputation=True,
+        )
+        row = next(r for r in result.rows if r.tag == "weighted_ave_basic_shares_os")
+        assert row.values[end] == expected
+
     def test_disputed_value_takes_concept_scale(self):
         entries = [
             _entry("2020-12-31", "2020-01-01", filed="2021-02-23", val=-26.3, accn="a"),
