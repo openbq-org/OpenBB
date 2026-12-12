@@ -2569,6 +2569,117 @@ class TestTTM:
         assert ttm_recs[0]["value"] == 460  # Q1-Q4 2023
         assert ttm_recs[1]["value"] == 500  # Q2 2023 - Q1 2024
 
+    def test_ttm_blackrock_missing_fourth_quarter(self, blk_facts):
+        quarterly = resolve_company_facts(blk_facts, period="quarterly")
+        tag = "amortization_expense"
+        value, source = _val(quarterly.income_statement, tag, "2024-09-30")
+        assert value == 39_000_000
+        assert source.startswith("ytd_derived")
+        assert _val(quarterly.income_statement, tag, "2024-12-31")[0] is None
+
+        result = resolve_company_facts(blk_facts, period="ttm")
+        for rows in (result.income_statement, result.cash_flow):
+            assert not any(r["tag"] == tag for r in rows)
+        assert (
+            _val(result.income_statement, "total_revenue", "2025-03-31")[0] is not None
+        )
+
+    @staticmethod
+    def _resolve_periods(periods, missing=(), preliminary=()):
+        dates = [d for d, _, _ in periods]
+        fiscal = {
+            d: {"fiscal_year": year, "fiscal_period": quarter}
+            for d, year, quarter in periods
+        }
+        values = {d: i for i, d in enumerate(dates) if i not in missing}
+        assets = _row("assets", values)
+        assets.period_type = "instant"
+        control = _row("control", dict.fromkeys(dates, 1))
+        statement = _mini_result(
+            [_row("flow", values), assets, control],
+            dates,
+            fiscal=fiscal,
+            preliminary=set(preliminary),
+        )
+        statement.diagnostics = []
+        with patch.object(
+            cf._schema,
+            "extract_all",
+            return_value={name: statement for name in cf._STATEMENT_NAMES},
+        ):
+            return resolve_company_facts({"facts": {}}, period="ttm").income_statement
+
+    @pytest.mark.parametrize("gap", [1, 2, 3, 4])
+    def test_ttm_recovers_after_four_consecutive_quarters(self, gap):
+        periods = [
+            (f"{year}-{end}", year, f"Q{q}")
+            for year in (2022, 2023, 2024)
+            for q, end in enumerate(("03-31", "06-30", "09-30", "12-31"), 1)
+        ]
+        rows = self._resolve_periods(periods, missing={gap})
+        assert sum(r["tag"] == "control" for r in rows) == len(periods) - 3
+        for tag, divisor in (("flow", 1), ("assets", 4)):
+            assert {
+                r["period_ending"]: r["value"] for r in rows if r["tag"] == tag
+            } == {
+                periods[i][0]: sum(range(i - 3, i + 1)) / divisor
+                for i in range(3, len(periods))
+                if gap not in range(i - 3, i + 1)
+            }
+
+    @pytest.mark.parametrize("weeks", [13, 14])
+    def test_ttm_fiscal_rollover_and_preliminary(self, weeks):
+        end = (datetime(2023, 9, 30) + timedelta(weeks=weeks)).date().isoformat()
+        periods = [
+            ("2023-04-01", 2023, "Q2"),
+            ("2023-07-01", 2023, "Q3"),
+            ("2023-09-30", 2023, "Q4"),
+            (end, 2024, "Q1"),
+        ]
+        rows = self._resolve_periods(periods, preliminary={end})
+        assert _val(rows, "flow", end)[0] == 6
+        assert _val(rows, "assets", end)[0] == 1.5
+
+    @pytest.mark.parametrize(
+        "last",
+        [
+            ("2023-12-31", 2023, "Q3"),  # repeated quarter
+            ("2023-12-31", 2023, "H2"),  # semiannual reporting
+            ("2023-12-31", 2024, "Q1"),  # missing Q4 across the entire statement
+            ("2023-10-31", 2023, "Q4"),  # short transition
+            ("2024-03-31", 2023, "Q4"),  # long transition
+        ],
+    )
+    def test_ttm_rejects_discontinuous_fiscal_periods(self, last):
+        periods = [
+            ("2023-03-31", 2023, "Q1"),
+            ("2023-06-30", 2023, "Q2"),
+            ("2023-09-30", 2023, "Q3"),
+            last,
+        ]
+        assert not self._resolve_periods(periods)
+
+    @pytest.mark.parametrize(
+        "days", [(31, 91, 91, 91), (182, 91, 91, 91), (70,) * 4, (105,) * 4]
+    )
+    def test_ttm_rejects_transition_at_start_of_window(self, days):
+        end = datetime(2023, 12, 31)
+        periods = [("2023-12-31", 2023, "Q4")]
+        for q, length in enumerate(days, 1):
+            end += timedelta(days=length)
+            periods.append((end.date().isoformat(), 2024, f"Q{q}"))
+        rows = self._resolve_periods(periods)
+        assert not any(r["period_ending"] == periods[-1][0] for r in rows)
+
+    def test_ttm_repeated_facts_and_reconstructed_quarters(self):
+        mock = self._quarterly_revenue([(2023, f"Q{i}", 10 * i) for i in range(1, 5)])
+        entries = mock["facts"]["us-gaap"]["Revenues"]["units"]["USD"]
+        entries.pop(3)  # Q4 must be derived from FY and the three interim quarters.
+        entries.append(dict(entries[0]))
+        result = resolve_company_facts(mock, period="ttm")
+        revenue = [r for r in result.income_statement if r["tag"] == "total_revenue"]
+        assert [r["value"] for r in revenue] == [100]
+
 
 class TestPctChange:
     """Tests for period-over-period percent-change calculation."""
