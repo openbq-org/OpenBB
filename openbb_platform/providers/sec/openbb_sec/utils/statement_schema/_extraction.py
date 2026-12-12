@@ -539,6 +539,7 @@ def extract_row_values(  # noqa: PLR0912
     statement: str = "",
     include_preliminary: bool = False,
     annual_ref_map: dict[str, str] | None = None,
+    share_days: dict[str, int] | None = None,
 ) -> tuple[dict[str, float], dict[str, str]]:
     """Extract values for a single schema row across all periods."""
     period_type = row.period_type
@@ -549,6 +550,7 @@ def extract_row_values(  # noqa: PLR0912
         _base_forms | PRELIMINARY_FORMS if include_preliminary else _base_forms
     )
     tag_candidates: list[dict[str, dict[str, float]]] = []
+    share_spans: dict[int, dict[str, dict[str, int]]] = {}
     collect_ytd = (
         frequency == "quarterly" and period_type == "duration" and row.unit != "shares"
     )
@@ -660,6 +662,9 @@ def extract_row_values(  # noqa: PLR0912
                 entries_by_date[end_date][filed] = val
                 _dur_by_date[end_date][filed] = days
 
+        if share_days is not None:
+            # Keep the same candidate index and filing as the selected value.
+            share_spans[len(tag_candidates)] = _dur_by_date
         tag_candidates.append(entries_by_date)
 
         if collect_ytd:
@@ -718,6 +723,8 @@ def extract_row_values(  # noqa: PLR0912
 
             if filings and ref_filed in filings:
                 values_by_date[end_date] = filings[ref_filed]
+                if share_days is not None:
+                    share_days[end_date] = share_spans[i][end_date][ref_filed] + 1
                 rank_by_date[end_date] = i
                 xbrl_e = row.xbrl_tags[i]
                 sources_by_date[end_date] = f"{xbrl_e['namespace']}:{xbrl_e['tag']}"
@@ -730,6 +737,8 @@ def extract_row_values(  # noqa: PLR0912
                     before = [f for f in filings if f <= ref_filed]
                     best = max(before) if before else min(filings)
                     values_by_date[end_date] = filings[best]
+                    if share_days is not None:
+                        share_days[end_date] = share_spans[i][end_date][best] + 1
                     rank_by_date[end_date] = n_tags + i
                     xbrl_e = row.xbrl_tags[i]
                     sources_by_date[end_date] = (

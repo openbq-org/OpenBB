@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import date as Date
+from fractions import Fraction
+from itertools import pairwise
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
 from openbb_sec.utils.statement_schema import (
     Frequency,
+    StatementResult,
     StatementSchema,
     ValidationWarning,
 )
@@ -248,20 +252,50 @@ def _build_records(
     return records
 
 
-_SHARES_TAGS = frozenset(
-    {
-        "weighted_average_shares_outstanding",
-        "weighted_average_shares_outstanding_diluted",
-    }
-)
+def _ttm_shares(
+    dates: list[str],
+    values: list[float],
+    previous: dict[str, str],
+    share_days: dict[str, int],
+) -> int | None:
+    """Weight consecutive fiscal quarters by inclusive days, rounding only once."""
+    weights = []
+    for i, end in enumerate(dates):
+        prior = previous.get(end)
+        if i and prior != dates[i - 1]:
+            return None
+        # Derived Q4 shares have no standalone fact. Their duration runs
+        # from the day after Q3 through the fiscal year end.
+        span = (
+            (Date.fromisoformat(end) - Date.fromisoformat(prior)).days if prior else 0
+        )
+        days = share_days.get(end, span)
+        if not 61 <= days <= 136 or (i and days != span):
+            return None
+        weights.append(days)
+
+    # The extractor compares end - start. Our weights include both dates.
+    total_days = sum(weights)
+    if not 300 <= total_days - 1 <= 400:
+        return None
+    total = sum(Fraction(v) * days for v, days in zip(values, weights))
+    return round(total / total_days)
 
 
-def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _compute_ttm(
+    records: list[dict[str, Any]], statement: StatementResult
+) -> list[dict[str, Any]]:
     """Compute trailing-twelve-month records from quarterly data.
 
     Duration monetary/per_share items are summed over 4 quarters.
-    Instant items, shares, and BS snapshots are averaged.
+    Instant items are averaged. Weighted average shares use fiscal days.
     """
+    previous = {b: a for a, b in pairwise(statement.dates)}
+    share_days = {
+        row.tag: row.share_days
+        for row in statement.rows
+        if row.unit == "shares" and row.period_type == "duration"
+    }
     by_tag: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for rec in records:
         by_tag[rec["tag"]].append(rec)
@@ -274,14 +308,19 @@ def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
 
         period_type = sorted_recs[0].get("period_type", "duration")
-        use_avg = period_type == "instant" or tag in _SHARES_TAGS
 
         for i in range(3, len(sorted_recs)):
             window = sorted_recs[i - 3 : i + 1]
             vals = [w["value"] for w in window]
             dates = [w["period_ending"] for w in window]
 
-            if use_avg:
+            if tag in share_days:
+                weighted = _ttm_shares(dates, vals, previous, share_days[tag])
+                if weighted is None:
+                    continue
+                ttm_val = weighted
+                method = "day-weighted avg"
+            elif period_type == "instant":
                 ttm_val = sum(vals) / 4
                 method = "avg"
             else:
@@ -460,7 +499,7 @@ def resolve_company_facts(
                 rec["frequency"] = freq
 
             if period == "ttm":
-                records = _compute_ttm(records)
+                records = _compute_ttm(records, stmt_result)
             elif period == "yoy":
                 records = _compute_pct_change(records, mode="yoy")
             elif period == "yoy_quarterly":

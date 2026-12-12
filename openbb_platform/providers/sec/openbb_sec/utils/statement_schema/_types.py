@@ -91,6 +91,7 @@ class RowResult:
         default_factory=dict
     )  # {date: "ns:Tag" or "imputed: ..."}
     date_factors: dict[str, str] = field(default_factory=dict)
+    share_days: dict[str, int] = field(default_factory=dict)
 
     def factor_on(self, date: str) -> str:
         """Factor for a period: the period override, else the schema factor."""
