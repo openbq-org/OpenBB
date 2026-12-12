@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -266,6 +266,7 @@ def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for rec in records:
         by_tag[rec["tag"]].append(rec)
 
+    windows = _ttm_windows(records)
     ttm_records: list[dict[str, Any]] = []
 
     for tag, tag_recs in by_tag.items():
@@ -278,8 +279,10 @@ def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         for i in range(3, len(sorted_recs)):
             window = sorted_recs[i - 3 : i + 1]
-            vals = [w["value"] for w in window]
             dates = [w["period_ending"] for w in window]
+            if tuple(dates) not in windows:
+                continue
+            vals = [w["value"] for w in window]
 
             if use_avg:
                 ttm_val = sum(vals) / 4
@@ -313,6 +316,46 @@ def _compute_ttm(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
             )
 
     return ttm_records
+
+
+def _ttm_windows(records: list[dict[str, Any]]) -> set[tuple[str, ...]]:
+    """Identify consecutive fiscal quarters before considering individual line items."""
+    from datetime import date
+
+    periods = {
+        r["period_ending"]: (
+            r["fiscal_year"],
+            r["fiscal_period"].removesuffix(" (Preliminary)"),
+        )
+        for r in records
+    }
+    counts = Counter(periods.values())
+    quarters = {"Q1": 1, "Q2": 2, "Q3": 3, "Q4": 4}
+    days = {end: date.fromisoformat(end).toordinal() for end in periods}
+    windows = set()
+    run: list[str] = []
+    previous = 0
+    for end in sorted(periods):
+        year, period = periods[end]
+        if period not in quarters or counts[year, period] != 1:
+            run.clear()
+            continue
+
+        quarter = 4 * year + quarters[period]
+        if quarter != previous + 1:
+            run.clear()
+        previous = quarter
+        # A transition period can have a regular quarter label. Match the
+        # extractor's duration limits, counting both dates of each fact.
+        if run and not 61 <= days[end] - days[run[-1]] <= 136:
+            run.clear()
+            continue
+        run.append(end)
+        if len(run) >= 5 and not 301 <= days[end] - days[run[-5]] <= 401:
+            continue
+        if len(run) >= 4:
+            windows.add(tuple(run[-4:]))
+    return windows
 
 
 def _compute_pct_change(
