@@ -55,6 +55,7 @@ from openbb_sec.utils.statement_schema._types import (
     StatementResult,
     ValidationWarning,
     _tolerance,
+    pit_cutoffs,
     source_tag,
 )
 
@@ -1019,6 +1020,7 @@ def _net_change_from_balances(
     rows: list[RowResult],
     filing_dates: set[str],
     frequency: Frequency,
+    facts: dict | None = None,
 ) -> None:
     """Net change in cash from consecutive period-end cash balances where no net change is reported."""
     by_tag = {r.tag: r for r in rows}
@@ -1030,12 +1032,14 @@ def _net_change_from_balances(
 
     low, high = (330, 400) if frequency == "annual" else (80, 200)
     dates = sorted(filing_dates)
+    cutoffs = pit_cutoffs(facts)
 
     for prev, date in zip(dates, dates[1:]):
         end, start = eop.values.get(date), eop.values.get(prev)
 
         if (
             ncc.values.get(date) is not None
+            or cutoffs.get(prev, "") > cutoffs.get(date, "")
             or end is None
             or start is None
             or eop.sources.get(date, "").removesuffix("(fallback)")
@@ -1152,7 +1156,7 @@ def impute(
                     _nic.sources[_d] = _s + "(disc-adjusted)"
 
     if statement == "cash_flow":
-        _net_change_from_balances(rows, filing_dates, frequency)
+        _net_change_from_balances(rows, filing_dates, frequency, facts)
 
     if facts is not None:
         _resolve_sign_flips(
@@ -1816,7 +1820,11 @@ def impute(
 
                                     _e_end = _e["end"]
 
-                                    if not _fy_start_date <= _e_end < date:
+                                    if (
+                                        not _fy_start_date <= _e_end < date
+                                        or pit_cutoffs(facts).get(_e_end, "")
+                                        > pit_cutoffs(facts).get(date, "")
+                                    ):
                                         continue
 
                                     _ef = _e.get("filed", "")
@@ -2087,7 +2095,9 @@ def impute(
                         _disp_start = 0.0
                         _prior = prior_period_end(date)
 
-                        if _prior:
+                        if _prior and pit_cutoffs(facts).get(_prior, "") <= pit_cutoffs(
+                            facts
+                        ).get(date, ""):
                             for _dct in _DISP_CASH_TAGS:
                                 for _e in (
                                     _us.get(_dct, {}).get("units", {}).get("USD", [])
@@ -2990,6 +3000,7 @@ def reconcile_fiscal_year_ends(
     annual_rows = {r.tag: r for r in annual.rows}
     quarterly_rows = {r.tag: r for r in quarterly.rows}
     quarterly_dates = sorted(quarterly.dates)
+    cutoffs = pit_cutoffs(facts)
     common = sorted(set(annual.dates) & set(quarterly.dates))
     balance_sheet = quarterly.statement == "balance_sheet"
     copied_tags = sorted(
@@ -3046,7 +3057,8 @@ def reconcile_fiscal_year_ends(
         window = [
             d
             for d in quarterly_dates
-            if 0 < (end_dt - datetime.strptime(d, "%Y-%m-%d")).days < 355
+            if cutoffs.get(d, "") <= cutoffs.get(fy_end, "")
+            and 0 < (end_dt - datetime.strptime(d, "%Y-%m-%d")).days < 355
         ]
         windows[fy_end] = window
 

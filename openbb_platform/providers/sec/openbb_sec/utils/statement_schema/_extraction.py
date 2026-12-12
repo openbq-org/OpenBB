@@ -25,8 +25,10 @@ from openbb_sec.utils.statement_schema._types import (
     PRELIMINARY_FORMS,
     SEMI_ANNUAL_FORMS,
     Frequency,
+    PointInTimeFacts,
     RowDef,
     ScaledFacts,
+    pit_cutoffs,
     source_tag,
 )
 
@@ -139,7 +141,9 @@ def _cover_counts(facts: dict[str, Any]) -> dict[str, float]:
         near = [
             log10(c)
             for a, (d, c) in filed.items()
-            if a != accn and abs((d - date).days) <= 366
+            if a != accn
+            and abs((d - date).days) <= 366
+            and (not isinstance(facts, PointInTimeFacts) or d <= date)
         ]
 
         if near and abs(log10(count) - median(near)) < SCALE_SPAN:
@@ -763,6 +767,7 @@ def extract_row_values(  # noqa: PLR0912
             ref_filed_map=annual_ref_map,
         )
 
+        cutoffs = pit_cutoffs(facts)
         if collect_ytd and ytd_tag_candidates:
             ytd_resolved: dict[str, tuple[str, float, str]] = {}
             ytd_rank: dict[str, int] = {}
@@ -850,6 +855,7 @@ def extract_row_values(  # noqa: PLR0912
                     prev_cum = 0
                     prev_tag: int | None = None
                     prev_end = fy_start
+                    cumulative_filed = ""
                     contiguous = True
 
                     for d, v, s in ytd_list:
@@ -879,16 +885,23 @@ def extract_row_values(  # noqa: PLR0912
                             and prev_tag == ytd_rank[d] % n_tags
                         )
 
-                        if not has_standalone and has_ytd and adjacent:
+                        if (
+                            not has_standalone
+                            and has_ytd
+                            and adjacent
+                            and cumulative_filed <= cutoffs.get(d, "")
+                        ):
                             ytd_val, ytd_src = ytd_map[d]
                             values_by_date[d] = ytd_val - prev_cum
                             sources_by_date[d] = f"ytd_derived({ytd_src})"
 
                         if has_ytd:
+                            cumulative_filed = cutoffs.get(d, "")
                             prev_cum = ytd_map[d][0]
                             prev_tag = ytd_rank[d] % n_tags
                             contiguous = True
                         elif has_standalone:
+                            cumulative_filed = max(cumulative_filed, cutoffs.get(d, ""))
                             prev_cum += values_by_date[d]
                             prev_tag = (
                                 rank_by_date[d] % n_tags if d in rank_by_date else -1
@@ -899,18 +912,17 @@ def extract_row_values(  # noqa: PLR0912
 
         if row.unit == "monetary":
             for fy_end, (fy_start, fy_val, fy_xbrl_src) in annual_vals.items():
-                q_sum = 0
-                q_count = 0
-                for q_end, q_val in values_by_date.items():
-                    if fy_start < q_end < fy_end:
-                        q_sum += q_val
-                        q_count += 1
-                if q_count == 3:
-                    q_srcs = [
-                        sources_by_date.get(q_end, "")
-                        for q_end in sorted(values_by_date)
-                        if fy_start < q_end < fy_end
-                    ]
+                available = [
+                    d
+                    for d in values_by_date
+                    if fy_start < d < fy_end
+                    and cutoffs.get(d, "") <= cutoffs.get(fy_end, "")
+                ]
+                if len(available) == 3:
+                    q_sum = 0
+                    for d in available:
+                        q_sum += values_by_date[d]
+                    q_srcs = [sources_by_date.get(d, "") for d in sorted(available)]
                     q_tags = {source_tag(src) for src in q_srcs}
                     base_val, base_src = fy_val, fy_xbrl_src
 
@@ -930,6 +942,8 @@ def extract_row_values(  # noqa: PLR0912
                 elif (
                     fy_start in nine_months
                     and fy_start < nine_months[fy_start][0] < fy_end
+                    and cutoffs.get(nine_months[fy_start][0], "")
+                    <= cutoffs.get(fy_end, "")
                 ):
                     _, nine_val, nine_src = nine_months[fy_start]
                     base = (
@@ -943,10 +957,8 @@ def extract_row_values(  # noqa: PLR0912
                         sources_by_date[fy_end] = (
                             f"Q4: FY[{base[2]}] \u2212 9M[{nine_src}]"
                         )
-                elif q_count == 1:
-                    interim_date = next(
-                        q_end for q_end in values_by_date if fy_start < q_end < fy_end
-                    )
+                elif len(available) == 1:
+                    interim_date = available[0]
                     fy_days = (
                         datetime.strptime(fy_end, "%Y-%m-%d")
                         - datetime.strptime(fy_start, "%Y-%m-%d")
@@ -957,7 +969,7 @@ def extract_row_values(  # noqa: PLR0912
                     ).days
                     if abs(interim_days - fy_days / 2) <= 45:
                         h1_src = sources_by_date.get(interim_date, "")
-                        values_by_date[fy_end] = fy_val - q_sum
+                        values_by_date[fy_end] = fy_val - values_by_date[interim_date]
                         sources_by_date[fy_end] = (
                             f"H2: FY[{fy_xbrl_src}] \u2212 H1[{h1_src}]"
                         )

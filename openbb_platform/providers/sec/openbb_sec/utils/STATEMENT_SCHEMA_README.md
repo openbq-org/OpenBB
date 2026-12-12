@@ -709,6 +709,12 @@ way are marked with a `(fallback)` suffix — e.g., `us-gaap:Revenues(fallback)`
 This provenance marker is used downstream by the identity enforcement system
 to recognize cross-vintage values (Section 11.4).
 
+In `pit_mode`, the reference filing date is an inclusive cutoff. A later
+amendment or comparative disclosure cannot fill an earlier gap. A derived
+amount is still available if its inputs were filed by that date. For example,
+subtracting six-month cash flow from nine-month cash flow requires both
+amounts to have been filed by the third quarter's reference date.
+
 **Subset chains.** Some chains hold a concept that a filer can report for
 only part of the line beside a concept for the whole line (`CHAIN_SUBSETS`
 in `_rules.py`):
