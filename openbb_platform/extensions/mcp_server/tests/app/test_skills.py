@@ -1,36 +1,32 @@
 """Tests for skill providers, the skills system prompt, and ``install_skill``."""
 
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
-from fastmcp.server.providers.skills import (
-    ClaudeSkillsProvider,
-    CursorSkillsProvider,
-    SkillsDirectoryProvider,
-)
+from fastmcp.skills import Skill
 
-from openbb_mcp_server.app.app import _VENDOR_SKILLS_PROVIDERS, create_mcp_server
+from openbb_mcp_server.app.app import (
+    _VENDOR_SKILLS_DIRS,
+    _SkillsProvider,
+    create_mcp_server,
+)
 from openbb_mcp_server.models.settings import MCPSettings
 
 SKILLS_DIR = Path(MCPSettings().default_skills_dir or "")
 EXPECTED_SKILLS = {
-    "develop_extension": "Build an OpenBB Platform Extension",
-    "build_workspace_app": "Build and Run OpenBB Workspace Applications",
-    "configure_mcp_server": "Configure and Build the OpenBB MCP Server",
-    "work_with_server": "Working With the OpenBB MCP Server",
-    "use_openbb_cli": "Using the openbb-cli",
+    "develop-extension": "Build an OpenBB Platform Extension",
+    "build-workspace-app": "Build and Run OpenBB Workspace Applications",
+    "configure-mcp-server": "Configure and Build the OpenBB MCP Server",
+    "work-with-server": "Working With the OpenBB MCP Server",
+    "use-openbb-cli": "Using the openbb-cli",
 }
 
 
-class _RootlessSkillsProvider(SkillsDirectoryProvider):
-    """Vendor-style provider constructed without any root directory."""
-
-    def __init__(self, reload: bool = False) -> None:
-        super().__init__(roots=[], reload=reload)
+def _skill_md(name: str, body: str = "# Skill\n") -> str:
+    return f"---\nname: {name}\ndescription: A test skill.\n---\n{body}"
 
 
 @pytest.fixture(autouse=True)
@@ -46,8 +42,8 @@ def _server(**settings):
     return create_mcp_server(MCPSettings(**settings), FastAPI())
 
 
-def _skills_providers(server) -> list[SkillsDirectoryProvider]:
-    return [p for p in server.providers if isinstance(p, SkillsDirectoryProvider)]
+def _skills_providers(server) -> list[_SkillsProvider]:
+    return [p for p in server.providers if isinstance(p, _SkillsProvider)]
 
 
 async def _install(server, **arguments) -> dict:
@@ -71,14 +67,16 @@ class TestSkillsProviders:
     def test_bundled_provider_uses_package_skills_by_default(self):
         """Default settings load the skills shipped inside the installed package."""
         providers = _skills_providers(_server())
-        assert [p._roots for p in providers] == [[SKILLS_DIR.resolve()]]
+        assert [(p.target, p.root) for p in providers] == [
+            ("bundled", SKILLS_DIR.absolute())
+        ]
 
     def test_custom_skills_dir_provider(self, tmp_path):
         """A custom ``default_skills_dir`` becomes the bundled provider's root."""
         skills_dir = tmp_path / "skills"
         skills_dir.mkdir()
         providers = _skills_providers(_server(default_skills_dir=str(skills_dir)))
-        assert [p._roots for p in providers] == [[skills_dir.resolve()]]
+        assert [p.root for p in providers] == [skills_dir]
         assert providers[0]._reload is False
 
     def test_skills_reload_passed_to_provider(self, tmp_path):
@@ -94,9 +92,18 @@ class TestSkillsProviders:
         value = str(tmp_path / skills_dir) if skills_dir == "missing" else skills_dir
         assert _skills_providers(_server(default_skills_dir=value)) == []
 
+    def test_invalid_bundled_skill_is_skipped(self, tmp_path, app_caplog):
+        """A bundled directory holding an invalid skill adds no provider."""
+        bad = tmp_path / "bad_name"
+        bad.mkdir()
+        (bad / "SKILL.md").write_text(_skill_md("bad_name"), encoding="utf-8")
+        server = _server(default_skills_dir=str(tmp_path))
+        assert _skills_providers(server) == []
+        assert "Skipping 'bundled' skills" in app_caplog.text
+
     def test_vendor_skills_provider_map_contains_expected_keys(self):
         """The vendor map contains every documented short name."""
-        assert set(_VENDOR_SKILLS_PROVIDERS) == {
+        assert set(_VENDOR_SKILLS_DIRS) == {
             "claude",
             "cursor",
             "vscode",
@@ -115,11 +122,22 @@ class TestSkillsProviders:
             skills_reload=True,
         )
         providers = _skills_providers(server)
-        assert [type(p) for p in providers] == [
-            ClaudeSkillsProvider,
-            CursorSkillsProvider,
-        ]
+        assert [p.target for p in providers] == ["claude", "cursor"]
         assert all(p._reload for p in providers)
+
+    def test_vendor_roots_follow_home(self, isolated_home):
+        """Vendor roots resolve against the current home directory."""
+        server = _server(default_skills_dir=None, skills_providers=["claude"])
+        assert _skills_providers(server)[0].root == isolated_home / ".claude" / "skills"
+
+    def test_invalid_vendor_skill_is_skipped(self, isolated_home, app_caplog):
+        """A vendor folder holding an invalid skill is skipped with an error."""
+        bad = isolated_home / ".claude" / "skills" / "bad_name"
+        bad.mkdir(parents=True)
+        (bad / "SKILL.md").write_text(_skill_md("bad_name"), encoding="utf-8")
+        server = _server(default_skills_dir=None, skills_providers=["claude"])
+        assert _skills_providers(server) == []
+        assert "Skipping 'claude' skills" in app_caplog.text
 
     def test_unknown_vendor_provider_logs_warning(self, app_caplog):
         """Unknown vendor names are skipped with a warning listing the supported ones."""
@@ -181,25 +199,26 @@ class TestInstallSkill:
         skills_root.mkdir()
         server = _server(default_skills_dir=str(skills_root))
 
+        content = _skill_md("my-skill", "# My Skill\n")
         out = await _install(
             server,
-            skill_name="my_skill",
-            files={"SKILL.md": "# My Skill\n", "docs/helper.py": "x = 1\n"},
+            skill_name="my-skill",
+            files={"SKILL.md": content, "docs/helper.py": "x = 1\n"},
         )
 
-        skill_dir = skills_root.resolve() / "my_skill"
+        skill_dir = skills_root / "my-skill"
         assert out == {
             "status": "installed",
-            "skill_name": "my_skill",
+            "skill_name": "my-skill",
             "target": "bundled",
             "path": str(skill_dir),
             "files_written": ["SKILL.md", "docs/helper.py"],
-            "uri": "skill://my_skill/SKILL.md",
+            "uri": "skill://my-skill/SKILL.md",
         }
         assert (skill_dir / "docs" / "helper.py").read_text() == "x = 1\n"
         async with Client(server) as client:
-            contents = await client.read_resource("skill://my_skill/SKILL.md")
-        assert contents[0].text == "# My Skill\n"
+            contents = await client.read_resource("skill://my-skill/SKILL.md")
+        assert contents[0].text == content
 
     @pytest.mark.asyncio
     async def test_reinstall_reports_updated(self, tmp_path):
@@ -208,24 +227,55 @@ class TestInstallSkill:
         skills_root.mkdir()
         server = _server(default_skills_dir=str(skills_root))
 
-        await _install(server, skill_name="dup", files={"SKILL.md": "v1"})
-        out = await _install(server, skill_name="dup", files={"SKILL.md": "v2"})
+        v1, v2 = _skill_md("dup", "v1\n"), _skill_md("dup", "v2\n")
+        await _install(server, skill_name="dup", files={"SKILL.md": v1})
+        out = await _install(server, skill_name="dup", files={"SKILL.md": v2})
 
         assert out["status"] == "updated"
-        assert (skills_root / "dup" / "SKILL.md").read_text() == "v2"
+        assert (skills_root / "dup" / "SKILL.md").read_text() == v2
+        async with Client(server) as client:
+            contents = await client.read_resource("skill://dup/SKILL.md")
+        assert contents[0].text == v2
+
+    @pytest.mark.asyncio
+    async def test_install_writes_files_byte_for_byte(self, tmp_path, monkeypatch):
+        """Newlines are not translated on write, so the served skill equals the one sent."""
+        write_text = Path.write_text
+
+        def crlf_write_text(self, data, encoding=None, errors=None, newline=None):
+            return write_text(
+                self, data, encoding, errors, "\r\n" if newline is None else newline
+            )
+
+        monkeypatch.setattr(Path, "write_text", crlf_write_text)
+        skills_root = tmp_path / "skills"
+        skills_root.mkdir()
+        server = _server(default_skills_dir=str(skills_root))
+
+        content = _skill_md("lf-skill")
+        await _install(server, skill_name="lf-skill", files={"SKILL.md": content})
+
+        assert (skills_root / "lf-skill" / "SKILL.md").read_bytes() == content.encode()
+        async with Client(server) as client:
+            served = await client.read_resource("skill://lf-skill/SKILL.md")
+        assert served[0].text == content
 
     @pytest.mark.asyncio
     async def test_install_into_vendor_provider(self, isolated_home):
         """A vendor target writes into that vendor's skills root."""
         server = _server(default_skills_dir=None, skills_providers=["claude"])
 
+        content = _skill_md("vendor-skill")
         out = await _install(
-            server, skill_name="vendor_skill", files={"SKILL.md": "c"}, target="claude"
+            server,
+            skill_name="vendor-skill",
+            files={"SKILL.md": content},
+            target="claude",
         )
 
         assert out["status"] == "installed"
-        installed = isolated_home / ".claude" / "skills" / "vendor_skill" / "SKILL.md"
-        assert installed.read_text() == "c"
+        installed = isolated_home / ".claude" / "skills" / "vendor-skill" / "SKILL.md"
+        assert installed.read_text() == content
 
     @pytest.mark.asyncio
     async def test_requires_skill_md(self, tmp_path):
@@ -235,7 +285,10 @@ class TestInstallSkill:
             await _install(server, skill_name="x", files={"helper.py": "x"})
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("skill_name", ["../escape", "/abs", "Bad Name", "_x", ""])
+    @pytest.mark.parametrize(
+        "skill_name",
+        ["../escape", "/abs", "Bad Name", "_x", "a_b", "-x", "x-", "a--b", ""],
+    )
     async def test_rejects_invalid_skill_names(self, tmp_path, skill_name):
         """Skill names that are not plain lowercase directory names are refused."""
         skills_root = tmp_path / "skills"
@@ -256,7 +309,9 @@ class TestInstallSkill:
         server = _server(default_skills_dir=str(skills_root))
         with pytest.raises(ToolError, match="must be a relative path inside the skill"):
             await _install(
-                server, skill_name="ok", files={"SKILL.md": "x", filename: "y"}
+                server,
+                skill_name="ok",
+                files={"SKILL.md": _skill_md("ok"), filename: "y"},
             )
         assert list(tmp_path.rglob("*.md")) == []
 
@@ -290,16 +345,22 @@ class TestInstallSkill:
             )
 
     @pytest.mark.asyncio
-    async def test_provider_without_roots(self):
-        """A matched provider with no root directory is rejected."""
-        with patch.dict(
-            _VENDOR_SKILLS_PROVIDERS, {"rootless": _RootlessSkillsProvider}
-        ):
-            server = _server(default_skills_dir=None, skills_providers=["rootless"])
-            with pytest.raises(ToolError, match="has no configured root directories"):
-                await _install(
-                    server, skill_name="x", files={"SKILL.md": "x"}, target="rootless"
-                )
+    async def test_rejects_skill_md_without_frontmatter(self, tmp_path):
+        """A ``SKILL.md`` that is not a valid Agent Skill is refused before writing."""
+        server = _server(default_skills_dir=str(tmp_path))
+        with pytest.raises(ToolError, match="Invalid skill 'x'"):
+            await _install(server, skill_name="x", files={"SKILL.md": "# No header\n"})
+        assert list(tmp_path.rglob("SKILL.md")) == []
+
+    @pytest.mark.asyncio
+    async def test_rejects_frontmatter_name_mismatch(self, tmp_path):
+        """The frontmatter ``name`` must equal ``skill_name``."""
+        server = _server(default_skills_dir=str(tmp_path))
+        with pytest.raises(ToolError, match="must match skill_name 'x'"):
+            await _install(
+                server, skill_name="x", files={"SKILL.md": _skill_md("other")}
+            )
+        assert list(tmp_path.rglob("SKILL.md")) == []
 
 
 class TestBundledSkills:
@@ -309,6 +370,11 @@ class TestBundledSkills:
         """Every expected skill ships as a directory with a ``SKILL.md``."""
         shipped = {d.name for d in SKILLS_DIR.iterdir() if (d / "SKILL.md").is_file()}
         assert shipped == set(EXPECTED_SKILLS)
+
+    @pytest.mark.parametrize("skill_name", EXPECTED_SKILLS)
+    def test_skill_is_valid_agent_skill(self, skill_name):
+        """Each bundled skill passes the Agent Skills validation FastMCP applies at startup."""
+        assert Skill.from_directory(SKILLS_DIR / skill_name).name == skill_name
 
     @pytest.mark.parametrize(("skill_name", "heading"), EXPECTED_SKILLS.items())
     def test_skill_heading(self, skill_name, heading):

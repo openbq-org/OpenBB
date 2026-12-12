@@ -1,6 +1,6 @@
 """Tests for the Deribit shared accessors."""
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 
 import pytest
 from openbb_core.app.model.abstract.error import OpenBBError
@@ -24,7 +24,7 @@ class TestTimestamps:
 
     def test_to_timestamp_keeps_zone(self):
         """A datetime that carries a zone is not shifted twice."""
-        aware = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        aware = datetime(2026, 1, 1, tzinfo=UTC)
 
         assert helpers.to_timestamp(aware) == 1767225600000
 
@@ -55,6 +55,22 @@ class TestTimestamps:
     def test_from_day_number_none(self):
         """No day number reads as no date."""
         assert helpers.from_day_number(None) is None
+
+
+class TestDaysToExpiration:
+    """Days are counted to the instant a contract expires."""
+
+    EXPIRES = 1789977600000  # 2026-09-21 08:00 UTC
+
+    @pytest.mark.parametrize(
+        ("hours_left", "days"),
+        [(5, 0), (23.99, 0), (24, 1), (47, 1), (24 * 30, 30), (-1, 0)],
+    )
+    def test_whole_days_left(self, hours_left, days):
+        """Part of a day is dropped, and an expired contract has none left."""
+        now = self.EXPIRES - hours_left * 3_600_000
+
+        assert helpers.days_to_expiration(self.EXPIRES, now) == days
 
 
 class TestNormalizeCurrency:
@@ -436,7 +452,7 @@ class TestCurveByHoursAgo:
     async def test_picks_the_nearest_candle(self, monkeypatch, load):
         """The close nearest the target hour is the one reported."""
         target = helpers.to_timestamp(
-            datetime.now(timezone.utc).replace(microsecond=0, second=0, minute=0)
+            datetime.now(UTC).replace(microsecond=0, second=0, minute=0)
         )
         hour = 3600000
 

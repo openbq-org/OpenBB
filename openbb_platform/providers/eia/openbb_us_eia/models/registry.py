@@ -72,7 +72,6 @@ from openbb_us_eia.models.electricity_grid.interchange import (
     EiaElectricityGridInterchangeFetcher,
 )
 from openbb_us_eia.models.ieo import EiaIeoFetcher
-from openbb_us_eia.models.international import EiaInternationalFetcher
 from openbb_us_eia.models.natural_gas.associated_dissolved_proved_reserves import (
     EiaNaturalGasAssociatedDissolvedProvedReservesFetcher,
 )
@@ -605,7 +604,6 @@ DATASET_FETCHERS = {
     "EiaElectricityGridInterchange": EiaElectricityGridInterchangeFetcher,
     "EiaElectricityInventoryOfOperableGenerators": EiaElectricityInventoryOfOperableGeneratorsFetcher,
     "EiaIeo": EiaIeoFetcher,
-    "EiaInternational": EiaInternationalFetcher,
     "EiaNaturalGasAssociatedDissolvedProvedReserves": EiaNaturalGasAssociatedDissolvedProvedReservesFetcher,
     "EiaNaturalGasAverageDepthOfCrudeOilAndNaturalGasWells": EiaNaturalGasAverageDepthOfCrudeOilAndNaturalGasWellsFetcher,
     "EiaNaturalGasCoalbedMethane": EiaNaturalGasCoalbedMethaneFetcher,
