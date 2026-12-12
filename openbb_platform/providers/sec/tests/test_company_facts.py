@@ -2405,6 +2405,114 @@ class TestTTM:
             )
         return create_mock_facts(entries + anchor_entries)
 
+    def test_ttm_share_counts_match_filed_blackrock_totals(self, blk_facts):
+        result = resolve_company_facts(blk_facts, period="ttm")
+        for tag, concept in (
+            (
+                "weighted_ave_basic_shares_os",
+                "WeightedAverageNumberOfSharesOutstandingBasic",
+            ),
+            (
+                "weighted_ave_diluted_shares_os",
+                "WeightedAverageNumberOfDilutedSharesOutstanding",
+            ),
+        ):
+            entries = blk_facts["facts"]["us-gaap"][concept]["units"]["shares"]
+            (annual,) = (
+                e["val"]
+                for e in entries
+                if e.get("start") == "2025-01-01" and e["end"] == "2025-12-31"
+            )
+            value, source = _val(result.income_statement, tag)
+            assert value == annual
+            assert "day-weighted" in source
+
+    @pytest.mark.parametrize(
+        ("concept", "tag"),
+        [
+            (
+                "WeightedAverageNumberOfSharesOutstandingBasic",
+                "weighted_ave_basic_shares_os",
+            ),
+            (
+                "WeightedAverageNumberOfDilutedSharesOutstanding",
+                "weighted_ave_diluted_shares_os",
+            ),
+            (
+                "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
+                "weighted_ave_basic_diluted_shares_os",
+            ),
+        ],
+    )
+    def test_ttm_share_counts_use_fiscal_days(self, concept, tag):
+        periods = [
+            ("2022-09-25", "2022-12-31", "Q1", 100),
+            ("2023-01-01", "2023-04-01", "Q2", 100),
+            ("2023-04-02", "2023-07-01", "Q3", 100),
+            ("2023-07-02", "2023-09-30", "FY", 100),
+            ("2022-09-25", "2023-09-30", "FY", 400),
+        ]
+        entries = []
+        for start, end, fp, val in periods:
+            form = "10-K" if fp == "FY" else "10-Q"
+            entries.append({"tag": "Assets", "end": end, "val": 1000, "form": form})
+            for name in ("Revenues", "NetCashProvidedByUsedInOperatingActivities"):
+                entries.append(
+                    dict(
+                        tag=name,
+                        start=start,
+                        end=end,
+                        fp=fp,
+                        fy=2023,
+                        form=form,
+                        val=val,
+                    )
+                )
+        mock = create_mock_facts(entries)
+        facts = mock["facts"]["us-gaap"]
+        quarters = facts["Revenues"]["units"]["USD"][:4]
+        shares = [dict(q, val=v) for q, v in zip(quarters, (200, 100, 100, 100))]
+        # An unrelated later disclosure must not change the selected Q1 duration.
+        shares.append(
+            dict(shares[0], form="DEF 14A", filed="2024-05-31", start="2022-09-26")
+        )
+        facts[concept] = {"units": {"shares": shares}}
+        result = resolve_company_facts(mock, period="ttm")
+        # 14 weeks at 200 shares and 39 at 100: 126.415... shares.
+        assert _val(result.income_statement, tag, "2023-09-30")[0] == 126
+        assert _val(result.income_statement, "total_revenue", "2023-09-30")[0] == 400
+
+    def test_ttm_shares_do_not_bridge_missing_quarter(self):
+        mock = self._quarterly_revenue(
+            [(2023, f"Q{i}", 100) for i in range(1, 5)] + [(2024, "Q1", 100)]
+        )
+        facts = mock["facts"]["us-gaap"]
+        quarters = facts["Revenues"]["units"]["USD"][:5]
+        facts["WeightedAverageNumberOfSharesOutstandingBasic"] = {
+            "units": {"shares": [dict(q, val=100) for q in quarters if q["fp"] != "Q2"]}
+        }
+        result = resolve_company_facts(mock, period="ttm")
+        tag = "weighted_ave_basic_shares_os"
+        assert _val(result.income_statement, tag, "2024-03-31")[0] is None
+        assert _val(result.income_statement, "total_revenue", "2024-03-31")[0] == 400
+
+    def test_ttm_share_weights_and_rounding(self):
+        dates = ["2023-04-01", "2023-07-01", "2023-09-30", "2023-12-30"]
+        previous = dict(zip(dates[1:], dates))
+        # Four 13-week quarters. Round once, with ties to even as for derived Q4.
+        assert (
+            cf._ttm_shares(dates, [100, 100, 100, 102], previous, {dates[0]: 91}) == 100
+        )
+        assert (
+            cf._ttm_shares(dates, [100, 100, 100, 106], previous, {dates[0]: 91}) == 102
+        )
+        assert cf._ttm_shares(dates, [100] * 4, previous, {}) is None
+        assert (
+            cf._ttm_shares(dates, [100] * 4, previous, {dates[0]: 91, dates[1]: 92})
+            is None
+        )
+        assert cf._ttm_shares(dates, [100] * 4, previous, {dates[0]: 135}) is None
+
     def test_ttm_sum_for_duration_items(self):
         mock = self._quarterly_revenue(
             [

@@ -241,6 +241,7 @@ class StatementSchema:
         statement: StatementName | None = None,
         include_preliminary: bool = False,
         annual_ref_map: dict[str, str] | None = None,
+        share_days: dict[str, int] | None = None,
     ) -> tuple[dict[str, float], dict[str, str]]:
         return extract_row_values(
             facts,
@@ -252,6 +253,7 @@ class StatementSchema:
             statement=statement or "",
             include_preliminary=include_preliminary,
             annual_ref_map=annual_ref_map,
+            share_days=share_days,
         )
 
     def extract(  # noqa: PLR0912
@@ -331,6 +333,7 @@ class StatementSchema:
             cross_targets = (
                 cross_identities.get(row_def.tag) if cross_identities else None
             )
+            share_days: dict[str, int] = {}
             values, sources = self.extract_row_values(
                 facts,
                 row_def,
@@ -341,6 +344,11 @@ class StatementSchema:
                 statement,
                 include_preliminary=include_preliminary,
                 annual_ref_map=annual_ref_map,
+                share_days=share_days
+                if frequency == "quarterly"
+                and row_def.unit == "shares"
+                and row_def.period_type == "duration"
+                else None,
             )
             values = {d: v for d, v in values.items() if d in filing_dates}
             sources = {d: s for d, s in sources.items() if d in filing_dates}
@@ -395,6 +403,7 @@ class StatementSchema:
                     period_type=row_def.period_type,
                     values=values,
                     sources=sources,
+                    share_days=share_days,
                 )
             )
 
