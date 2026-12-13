@@ -172,8 +172,9 @@ def _dedup_latest_filed(
     statements (e.g. DEF 14A) never overwrite periodic filings and later
     reports differing by an exact 1000x scaling factor are rejected in favor
     of the earlier figure with ``scale_conflict=True``. Passing
-    ``as_first_reported=True`` returns the earliest filed value for
-    point-in-time analysis.
+    ``as_first_reported=True`` returns the earliest filed value per period
+    (callers running point-in-time backtests must still filter by ``filed``
+    against their backtest date).
     """
     grouped: dict[tuple, list[dict]] = defaultdict(list)
     for r in records:
@@ -345,8 +346,10 @@ async def get_frame(
     Note that SEC's frames endpoint is strictly latest-filed across all form
     types (including later proxy statements such as DEF 14A, which occasionally
     carry 1000x unit-scaling discrepancies relative to the original 10-K/10-Q).
-    For point-in-time or scale-guarded values per symbol, use ``get_concept``
-    (with optional ``as_first_reported=True``).
+    For scale-guarded or earliest-filed values per symbol, use ``get_concept``
+    (note that ``as_first_reported=True`` selects the earliest filing per
+    period without a filing-date cutoff, so backtest callers still need to
+    filter by ``filed`` against their backtest date).
 
     This API supports for annual, quarterly and instantaneous data:
 
@@ -385,9 +388,6 @@ async def get_frame(
         The function will automatically attempt to retrieve the data if the initial fiscal quarter request fails.
     use_cache: bool
         Whether to use cache for the request. Defaults to True.
-    as_first_reported: bool
-        When True, keep the earliest filed value per period for point-in-time
-        analysis instead of the latest-filed value. Defaults to False.
 
     Returns
     -------
@@ -514,8 +514,10 @@ async def get_concept(
     use_cache: bool
         Whether to use cache for the request. Defaults to True.
     as_first_reported: bool
-        When True, keep the earliest filed value per period for point-in-time
-        analysis instead of the latest-filed value. Defaults to False.
+        When True, keep the earliest filed value per period instead of the
+        latest-filed value. Selects the earliest filing per period without a
+        filing-date cutoff, so backtest callers still need to filter by
+        ``filed`` against their backtest date. Defaults to False.
 
     Returns
     -------

@@ -29,8 +29,9 @@ class SecCompareCompanyFactsQueryParams(CompareCompanyFactsQueryParams):
     that is last filed that most closely fits the calendrical period requested.
     Note that universe ``frames`` queries (when ``symbol`` is omitted) reflect
     SEC's latest-filed values across all form types, including later proxy
-    statements (such as DEF 14A). For symbol-scoped point-in-time queries,
-    set ``as_first_reported=True``.
+    statements (such as DEF 14A). For symbol-scoped earliest-filed values per
+    period, set ``as_first_reported=True`` (backtest callers must still filter
+    by ``filed`` against their backtest date).
 
     Because company financial calendars can start and end on any month or day and even change in length from quarter to
     quarter according to the day of the week, the frame data is assembled by the dates that best align with a calendar
@@ -88,9 +89,11 @@ class SecCompareCompanyFactsQueryParams(CompareCompanyFactsQueryParams):
     )
     as_first_reported: bool = Field(
         default=False,
-        description="When True and a symbol is supplied, return the first-reported"
-        + " (earliest filed) value per period for point-in-time analysis instead of"
-        + " the latest-filed value. Ignored for universe frames queries.",
+        description="When True and a symbol is supplied, return the earliest-filed"
+        + " value per period instead of the latest-filed value (selects the earliest"
+        + " filing per period without a filing-date cutoff, so backtest callers"
+        + " still need to filter by `filed` against their backtest date)."
+        + " Ignored for universe frames queries.",
     )
 
     @field_validator("fact", mode="before", check_fields=False)
