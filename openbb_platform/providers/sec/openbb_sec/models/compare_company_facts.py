@@ -27,6 +27,11 @@ class SecCompareCompanyFactsQueryParams(CompareCompanyFactsQueryParams):
 
     The xbrl/frames API aggregates one fact for each reporting entity
     that is last filed that most closely fits the calendrical period requested.
+    Note that universe ``frames`` queries (when ``symbol`` is omitted) reflect
+    SEC's latest-filed values across all form types, including later proxy
+    statements (such as DEF 14A). For symbol-scoped earliest-filed values per
+    period, set ``as_first_reported=True`` (backtest callers must still filter
+    by ``filed`` against their backtest date).
 
     Because company financial calendars can start and end on any month or day and even change in length from quarter to
     quarter according to the day of the week, the frame data is assembled by the dates that best align with a calendar
@@ -81,6 +86,14 @@ class SecCompareCompanyFactsQueryParams(CompareCompanyFactsQueryParams):
     use_cache: bool = Field(
         default=True,
         description="Whether to use cache for the request. Defaults to True.",
+    )
+    as_first_reported: bool = Field(
+        default=False,
+        description="When True and a symbol is supplied, return the earliest-filed"
+        + " value per period instead of the latest-filed value (selects the earliest"
+        + " filing per period without a filing-date cutoff, so backtest callers"
+        + " still need to filter by `filed` against their backtest date)."
+        + " Ignored for universe frames queries.",
     )
 
     @field_validator("fact", mode="before", check_fields=False)
@@ -194,6 +207,7 @@ class SecCompareCompanyFactsFetcher(
                 year=query.year,
                 calendar_period=query.calendar_period,
                 use_cache=query.use_cache,
+                as_first_reported=getattr(query, "as_first_reported", False),
             )
         if not results:
             raise EmptyDataError("The request was returned empty.")
