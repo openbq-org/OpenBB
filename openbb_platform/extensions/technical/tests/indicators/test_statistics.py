@@ -467,3 +467,9 @@ class TestStatsBlockHelper:
         block = _stats_block(pd.Series(dtype="float64"), 252, 0.0)
         assert block["mean_return"] is None
         assert block["sharpe"] is None
+
+    def test_sortino_uses_downside_deviation(self):
+        returns = pd.Series([0.02, -0.01, 0.03, -0.01, 0.01, -0.01])
+        block = _stats_block(returns, 252, 0.0)
+        expected = returns.mean() / np.sqrt(3 * 0.01**2 / 6) * np.sqrt(252)
+        assert block["sortino"] == pytest.approx(expected)
