@@ -264,12 +264,84 @@ class TestCalendarIpo:
             },
         )
         query = NasdaqCalendarIpoFetcher.transform_query(
-            {**WINDOW, "status": "upcoming"}
+            {
+                "start_date": date(2026, 8, 1),
+                "end_date": date(2026, 8, 1),
+                "status": "upcoming",
+            }
         )
         raw = asyncio.run(NasdaqCalendarIpoFetcher.aextract_data(query, None))
         rows = NasdaqCalendarIpoFetcher.transform_data(query, raw)
 
         assert rows[0].expected_price_date == date(2026, 8, 1)
+
+    @pytest.mark.parametrize(
+        ("status", "field"),
+        [
+            ("priced", "pricedDate"),
+            ("filed", "filedDate"),
+            ("withdrawn", "withdrawDate"),
+            ("upcoming", "expectedPriceDate"),
+        ],
+    )
+    def test_filters_month_by_event_date(self, status, field):
+        """Filter inclusively using the selected status, not the pricing date."""
+        query = NasdaqCalendarIpoFetcher.transform_query(
+            {**WINDOW, "status": status, "end_date": date(2026, 7, 25)}
+        )
+        rows = [
+            {**self._row(), "proposedTickerSymbol": symbol, field: day}
+            for symbol, day in [
+                ("END", "07/25/2026"),
+                ("EARLY", "07/23/2026"),
+                ("START", "07/24/2026"),
+                ("UNKNOWN", None),
+                ("LATE", "07/26/2026"),
+            ]
+        ]
+        result = NasdaqCalendarIpoFetcher.transform_data(query, rows)
+        assert [r.symbol for r in result] == ["START", "END"]
+
+    def test_filter_before_limit(self):
+        """Apply a literal symbol match and chronological order before limiting."""
+        rows = [
+            {
+                **self._row(),
+                "proposedTickerSymbol": symbol,
+                "pricedDate": day,
+                "dealID": str(i),
+            }
+            for i, (symbol, day) in enumerate(
+                [
+                    (None, "07/24/2026"),
+                    ("ABCXA", "07/24/2026"),
+                    ("ABC.A", "07/25/2026"),
+                    ("ABC.A", "07/24/2026"),
+                    ("ABC.A", "07/24/2026"),
+                ]
+            )
+        ]
+
+        def ids(symbol, limit):
+            query = NasdaqCalendarIpoFetcher.transform_query(
+                {
+                    **WINDOW,
+                    "end_date": date(2026, 7, 25),
+                    "symbol": symbol,
+                    "limit": limit,
+                }
+            )
+            return [r.id for r in NasdaqCalendarIpoFetcher.transform_data(query, rows)]
+
+        assert ids(" abc.a ", 1) == ["3"]
+        assert ids("ABC.A", None) == ["3", "4", "2"]
+        assert ids("ABSENT", 1) == []
+
+    @pytest.mark.parametrize("params", [{"limit": -1}, {"end_date": date(2026, 7, 23)}])
+    def test_rejects_invalid_window_or_limit(self, params):
+        """Invalid inputs must not turn into negative slices or empty requests."""
+        with pytest.raises(ValueError):
+            NasdaqCalendarIpoFetcher.transform_query({**WINDOW, **params})
 
     def test_spo_changes_the_path(self, monkeypatch):
         """The SPO flag switches the offering type."""

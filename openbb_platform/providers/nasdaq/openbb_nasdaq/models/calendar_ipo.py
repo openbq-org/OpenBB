@@ -87,7 +87,12 @@ class NasdaqCalendarIpoFetcher(
         if params.get("end_date") is None:
             params["end_date"] = today
 
-        return NasdaqCalendarIpoQueryParams(**params)
+        query = NasdaqCalendarIpoQueryParams(**params)
+        if query.start_date > query.end_date:
+            raise ValueError("Start date must not be after end date.")
+        if query.limit is not None and query.limit < 0:
+            raise ValueError("IPO row limit cannot be negative.")
+        return query
 
     @staticmethod
     async def aextract_data(
@@ -178,4 +183,15 @@ class NasdaqCalendarIpoFetcher(
 
         field = STATUS_DATES[query.status]
 
-        return sorted(results, key=lambda r: getattr(r, field) or dateType.min)
+        # Nasdaq supplies full months. Each status uses a different event date.
+        ticker = (query.symbol or "").strip().upper()
+        matches = []
+        for row in results:
+            day = getattr(row, field)
+            if day is None or not query.start_date <= day <= query.end_date:
+                continue
+            if ticker and (row.symbol or "").strip().upper() != ticker:
+                continue
+            matches.append(row)
+        matches.sort(key=lambda row: getattr(row, field))
+        return matches[: query.limit]
