@@ -1219,10 +1219,10 @@
             "cellDataType": "number"
           },
           {
-            "field": "mct_upper_2",
+            "field": "mct_normalized",
             "formatterFn": "percent",
-            "headerName": "MCT Upper (Outer)",
-            "headerTooltip": "The outer upper uncertainty band of the MCT estimate.",
+            "headerName": "MCT (Normalized)",
+            "headerTooltip": "The normalized Multivariate Core Trend series used in sector charts.",
             "cellDataType": "number"
           },
           {
