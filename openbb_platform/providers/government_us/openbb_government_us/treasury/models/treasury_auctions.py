@@ -11,7 +11,45 @@ from openbb_core.provider.standard_models.treasury_auctions import (
 )
 from pydantic import Field, model_validator
 
-from openbb_government_us.utils.serializers import OmitNoneMixin
+from openbb_government_us.utils.serializers import OmitNoneMixin, is_null_token
+
+
+def _normalize_auction_record(record: dict) -> dict:
+    """Resolve the published competitive auction date without inventing a date."""
+    from datetime import date, datetime
+
+    def parsed(value):
+        if value is None or is_null_token(value):
+            return None
+        if isinstance(value, datetime):
+            return value.date()
+        if isinstance(value, date):
+            return value
+        if not isinstance(value, str):
+            raise ValueError("Invalid Treasury auction date")
+        value = value.strip()
+        try:
+            if len(value) == 10:
+                return date.fromisoformat(value)
+            if len(value) > 10 and value[10] in ("T", " "):
+                return datetime.fromisoformat(value.replace("Z", "+00:00")).date()
+        except ValueError as exc:
+            raise ValueError("Invalid Treasury auction date") from exc
+        raise ValueError("Invalid Treasury auction date")
+
+    dates = [
+        parsed(record.get(key))
+        for key in ("auctionDate", "auction_date", "competitiveAuctionCloseDate")
+    ]
+    present = [value for value in dates if value is not None]
+    if present and any(value != present[0] for value in present[1:]):
+        raise ValueError("Conflicting Treasury auction dates")
+    result = dict(record)
+    result.pop("auctionDate", None)
+    result.pop("auction_date", None)
+    if present:
+        result["auctionDate"] = present[0].isoformat()
+    return result
 
 
 class UsTreasuryAuctionsQueryParams(USTreasuryAuctionsQueryParams):
@@ -243,4 +281,7 @@ class UsTreasuryAuctionsFetcher(
     ) -> list[UsTreasuryAuctionsData]:
         """Transform the data."""
 
-        return [UsTreasuryAuctionsData.model_validate(d) for d in data]
+        return [
+            UsTreasuryAuctionsData.model_validate(_normalize_auction_record(d))
+            for d in data
+        ]
