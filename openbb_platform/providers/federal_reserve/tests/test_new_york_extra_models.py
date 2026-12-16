@@ -1,7 +1,9 @@
 """Tests for the additional New York Fed regional dataset models."""
 
 import io
+import json
 from datetime import date
+from importlib.resources import files
 from unittest.mock import MagicMock
 
 import pytest
@@ -490,13 +492,48 @@ class TestCoreTrendInflation:
         )
         assert len(result) == 1
         assert result[0].date == date(2026, 4, 1)
-        assert result[0].mct == 3.52
-        assert result[0].mct_lower == 2.19
+        assert result[0].mct == 4.02
+        assert result[0].mct_lower == 3.52
+        assert result[0].mct_upper == 4.50
+        assert result[0].mct_normalized == 2.19
+        assert result[0].mct_upper_2 is None
         assert result[0].headline_pce == 3.77
         assert result[0].housing == 0.44
         assert result[0].goods_common == 0.61
         assert result[0].goods_sector_specific == 0.23
         assert result[0].housing_sector_specific == -0.03
+
+    def test_packaged_columns(self):
+        """The static widget must expose the same series as the model."""
+        path = files("openbb_federal_reserve").joinpath(
+            "assets/regional/ny_widgets.json"
+        )
+        widget = json.loads(path.read_text(encoding="utf-8"))[
+            "ny_core_trend_inflation_federal_reserve_obb"
+        ]
+        fields = {c["field"] for c in widget["data"]["table"]["columnsDefs"]}
+        assert "mct_normalized" in fields
+        assert "mct_upper_2" not in fields
+
+    def test_mixed_month_formats(self):
+        """Retain ISO months as well as legacy US dates in one file."""
+        fetcher = FederalReserveNewYorkCoreTrendInflationFetcher
+        raw = [{"_raw": _MCT_CSV.replace("4/1/2026", "2026-04-01")}]
+        rows = fetcher.transform_data(fetcher.transform_query({}), raw)
+        assert [row.date for row in rows] == [date(2026, 3, 1), date(2026, 4, 1)]
+        assert (
+            fetcher.transform_data(
+                fetcher.transform_query({"start_date": "2027-01-01"}), raw
+            )
+            == []
+        )
+
+    def test_bad_month_format(self):
+        """Do not mistake an unreadable date column for an empty date range."""
+        fetcher = FederalReserveNewYorkCoreTrendInflationFetcher
+        raw = [{"_raw": _MCT_CSV.replace("/1/2026", "-bad")}]
+        with pytest.raises(EmptyDataError):
+            fetcher.transform_data(fetcher.transform_query({}), raw)
 
     def test_empty_raises(self, monkeypatch):
         """An empty response raises ``EmptyDataError``."""

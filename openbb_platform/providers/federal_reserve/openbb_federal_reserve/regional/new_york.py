@@ -461,8 +461,8 @@ async def household_debt(
                         "formatterFn": "percent",
                     },
                     {
-                        "field": "mct_upper_2",
-                        "headerName": "MCT Upper (Outer)",
+                        "field": "mct_normalized",
+                        "headerName": "MCT (Normalized)",
                         "cellDataType": "number",
                         "formatterFn": "percent",
                     },

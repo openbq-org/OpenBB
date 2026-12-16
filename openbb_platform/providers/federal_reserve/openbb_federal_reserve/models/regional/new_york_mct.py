@@ -15,12 +15,14 @@ URL = (
     "/Data/mct/mct-chart-data.csv"
 )
 
+# The publisher labels four columns “MCT”. Its chart reads them as
+# lower bound, estimate, upper bound and normalized trend, respectively.
 _COLUMNS = {
     1: "date",
-    2: "mct",
-    3: "mct_upper",
-    4: "mct_upper_2",
-    5: "mct_lower",
+    2: "mct_lower",
+    3: "mct",
+    4: "mct_upper",
+    5: "mct_normalized",
     6: "headline_pce",
     7: "core_pce",
     8: "goods",
@@ -58,10 +60,14 @@ class FederalReserveNewYorkCoreTrendInflationData(Data):
     )
     mct_upper_2: float | None = Field(
         default=None,
-        description="The outer upper uncertainty band of the MCT estimate.",
+        description="Deprecated: the publisher provides one probability band. Always null.",
     )
     mct_lower: float | None = Field(
         default=None, description="The lower uncertainty band of the MCT estimate."
+    )
+    mct_normalized: float | None = Field(
+        default=None,
+        description="The normalized Multivariate Core Trend series used in sector charts.",
     )
     headline_pce: float | None = Field(
         default=None, description="Year-over-year headline PCE inflation."
@@ -162,7 +168,16 @@ class FederalReserveNewYorkCoreTrendInflationFetcher(
         frame = read_csv(StringIO(data[0]["_raw"]), skiprows=[0, 1, 2])
         frame = frame.iloc[:, list(_COLUMNS)]
         frame.columns = list(_COLUMNS.values())
-        frame["date"] = to_datetime(frame["date"], format="%m/%d/%Y", errors="coerce")
+        parsed = to_datetime(frame["date"], format="%m/%d/%Y", errors="coerce")
+        missing = parsed.isna()
+        parsed.loc[missing] = to_datetime(
+            frame.loc[missing, "date"], format="%Y-%m-%d", errors="coerce"
+        )
+        if parsed.isna().all():
+            raise EmptyDataError(
+                "The New York Fed MCT file contains no readable month dates."
+            )
+        frame["date"] = parsed
         frame = frame.dropna(subset=["date"])
         frame["date"] = frame["date"].dt.date
 
