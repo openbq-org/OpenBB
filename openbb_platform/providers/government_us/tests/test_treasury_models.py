@@ -2,7 +2,7 @@
 
 import asyncio
 import warnings
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 from openbb_core.app.model.abstract.error import OpenBBError
@@ -1507,6 +1507,59 @@ def _auction_row(**overrides) -> dict:
 
 class TestUsTreasuryAuctionsUnit:
     """Tests for the UsTreasuryAuctions fetcher."""
+
+    @staticmethod
+    def _date(row):
+        fetcher = treasury_auctions.UsTreasuryAuctionsFetcher
+        return fetcher.transform_data(fetcher.transform_query({}), [row])[
+            0
+        ].auction_date
+
+    @pytest.mark.parametrize(
+        "explicit",
+        [
+            {},
+            {"auctionDate": ""},
+            {"auction_date": "2024-01-16"},
+            {"auctionDate": "2024-01-16"},
+        ],
+    )
+    def test_competitive_close_date(self, explicit):
+        """Keep the source calendar date, even when UTC falls on the next day."""
+        row = _auction_row(
+            competitiveAuctionCloseDate="2024-01-16T23:00:00-05:00", **explicit
+        )
+        original = row.copy()
+        assert self._date(row) == date(2024, 1, 16)
+        assert row == original
+
+    @pytest.mark.parametrize("value", [date(2024, 1, 16), datetime(2024, 1, 16, 11)])
+    def test_typed_auction_dates(self, value):
+        """Accept already parsed dates and datetimes without mutating them."""
+        assert self._date(_auction_row(auctionDate=value)) == date(2024, 1, 16)
+
+    def test_no_auction_date(self):
+        """Issue and noncompetitive dates are not substitutes."""
+        assert (
+            self._date(_auction_row(noncompetitiveAuctionCloseDate="2024-01-15"))
+            is None
+        )
+
+    @pytest.mark.parametrize(
+        "fields",
+        [
+            {"auctionDate": "2024-01-16", "auction_date": "2024-01-17"},
+            {"auction_date": "2024-01-17", "auctionDate": "2024-01-16"},
+            {"auctionDate": "2024-01-16", "competitiveAuctionCloseDate": "2024-01-17"},
+            {"competitiveAuctionCloseDate": 20240116},
+            {"competitiveAuctionCloseDate": "2024-02-30"},
+            {"competitiveAuctionCloseDate": "2024-01-16junk"},
+        ],
+    )
+    def test_invalid_auction_dates(self, fields):
+        """Malformed or conflicting dates must not be silently selected."""
+        with pytest.raises(ValueError):
+            self._date(_auction_row(**fields))
 
     def test_extract_data_builds_query_and_returns_records(self, monkeypatch):
         """A 200 response yields records with empty strings blanked out."""
