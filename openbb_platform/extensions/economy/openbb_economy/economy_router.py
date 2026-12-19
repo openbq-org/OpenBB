@@ -32,6 +32,32 @@ api_prefix = (
 
 
 @router.command(
+    model="JobPostings",
+    examples=[
+        APIEx(
+            parameters={
+                "provider": "tensorust",
+                "keywords": "software engineer",
+                "location": "United States",
+            }
+        ),
+    ],
+)
+async def job_postings(
+    cc: CommandContext,
+    provider_choices: ProviderChoices,
+    standard_params: StandardParams,
+    extra_params: ExtraParams,
+) -> OBBject:
+    """Sample up to ten public job listings by keyword and location.
+
+    Tensorust receives the search fields. Results may be cached and cannot
+    be used to estimate total vacancies or representative compensation.
+    """
+    return await OBBject.from_query(Query(**locals()))
+
+
+@router.command(
     model="EconomicCalendar",
     examples=[
         APIEx(
