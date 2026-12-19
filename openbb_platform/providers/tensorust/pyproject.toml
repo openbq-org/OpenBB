@@ -1,0 +1,82 @@
+[project]
+name = "openbb-tensorust"
+version = "1.0.0"
+description = "Tensorust public job posting samples for OpenBB Platform."
+license = { text = "Apache-2.0" }
+readme = "README.md"
+requires-python = ">=3.11.5,<4"
+dependencies = [
+    "openbb-core>=2.0.0",
+]
+
+[project.entry-points."openbb_provider_extension"]
+tensorust = "openbb_tensorust:tensorust_provider"
+
+[project.urls]
+Homepage = "https://openbb.co"
+Repository = "https://github.com/OpenBB-finance/OpenBB"
+
+[dependency-groups]
+dev = ["openbb-devtools>=2.0.1"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["openbb_tensorust"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+fix = true
+
+[tool.ruff.lint]
+select = ["D", "E", "W", "F", "S", "UP", "I", "PLC", "PLE", "PLR", "PLW", "SIM", "T20"]
+ignore = [
+    "PLR2004", "PLR0913", "PLR0915", "PLR0917", "PLC0415",
+    "E402", "E501",
+    "D202", "D203", "D205", "D206", "D210", "D212", "D213", "D214",
+    "D215", "D300", "D400", "D404", "D405", "D406", "D407", "D408",
+    "D409", "D410", "D411", "D413", "D415", "D416", "D417",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"openbb_tensorust/models/*.py" = ["ARG002", "PLC0415"]
+"openbb_tensorust/*_router.py" = ["ARG001", "PLC0415"]
+"openbb_tensorust/utils/helpers.py" = ["PLR0911", "PLR0912"]
+"tests/**" = ["S101", "S108", "D", "SIM105", "SIM117"]
+"integration/**" = ["S101", "S108", "D", "SIM105", "SIM117", "PLC0415", "ARG001"]
+"**/__init__.py" = ["F401"]
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+force-wrap-aliases = true
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ty]
+[tool.ty.environment]
+python-version = "3.11"
+
+[tool.ty.src]
+include = ["openbb_tensorust"]
+exclude = ["tests"]
+
+[tool.ty.rules]
+import-not-found = "warn"
+# The platform-gated stdlib lock modules (msvcrt/fcntl) each need their
+# ty ignores on one platform, which read as unused on the other.
+unused-ignore-comment = "ignore"
+
+[tool.coverage.report]
+exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "record_http: VCR-backed HTTP cassette tests",
+    "integration: end-to-end tests that hit live services (excluded from the coverage gate)",
+]
