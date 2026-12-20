@@ -1117,3 +1117,65 @@ def test_get_concept_offcalendar_filer_aligned_by_frame():
     assert len(q2["data"]) == 1
     assert q2["data"][0]["end"] == "2026-07-31"
     assert q2["data"][0]["calendar_period"] == "Q2"
+
+
+def test_dedup_latest_filed_warns_on_thousandfold_revision():
+    """A 1000x mismatch between filings warns; the latest-filed value still wins."""
+    recs = [
+        {
+            "symbol": "ABC",
+            "unit": "USD",
+            "start": "2022-01-01",
+            "end": "2022-12-31",
+            "span": 365,
+            "val": -196445000,
+            "filed": "2023-02-01",
+            "accn": "a",
+        },
+        {
+            "symbol": "ABC",
+            "unit": "USD",
+            "start": "2022-01-01",
+            "end": "2022-12-31",
+            "span": 365,
+            "val": 196445000000,
+            "filed": "2026-03-01",
+            "accn": "b",
+        },
+    ]
+    with pytest.warns(UserWarning, match="1000x"):
+        out = fr._dedup_latest_filed(recs)
+    assert len(out) == 1
+    assert out[0]["accn"] == "b"
+
+
+def test_dedup_latest_filed_no_warning_without_thousandfold():
+    """Ordinary restatements do not trigger the 1000x warning."""
+    import warnings
+
+    recs = [
+        {
+            "symbol": "ABC",
+            "unit": "USD",
+            "start": "2022-01-01",
+            "end": "2022-12-31",
+            "span": 365,
+            "val": 100,
+            "filed": "2023-02-01",
+            "accn": "a",
+        },
+        {
+            "symbol": "ABC",
+            "unit": "USD",
+            "start": "2022-01-01",
+            "end": "2022-12-31",
+            "span": 365,
+            "val": 110,
+            "filed": "2024-02-01",
+            "accn": "b",
+        },
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = fr._dedup_latest_filed(recs)
+    assert out[0]["accn"] == "b"

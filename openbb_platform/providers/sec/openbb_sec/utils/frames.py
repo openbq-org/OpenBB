@@ -131,6 +131,35 @@ def _enrich_entry(item: dict) -> dict:
     return item
 
 
+def _warn_thousandfold_revisions(records: list[dict]) -> None:
+    """Warn when two filings report the same period with values exactly 1000x apart.
+
+    Such pairs are usually a units slip (thousands tagged as USD) in one filing,
+    for example a later proxy XBRL. The selection below is unchanged; this only
+    makes the mismatch visible so the caller can check the earlier filing.
+    """
+    seen: dict[tuple, list[dict]] = defaultdict(list)
+    for r in records:
+        key = (
+            r.get("symbol"),
+            r.get("unit"),
+            r.get("start"),
+            r.get("end"),
+            r.get("span"),
+        )
+        seen[key].append(r)
+    for key, group in seen.items():
+        vals = [g.get("val") for g in group if isinstance(g.get("val"), (int, float))]
+        for a in vals:
+            for b in vals:
+                if a and b and abs(b) == abs(a) * 1000:
+                    warn(
+                        f"{key[0]} {key[3]}: revisions differ by exactly 1000x "
+                        f"({a} vs {b}); the latest-filed value is used."
+                    )
+                    return
+
+
 def _dedup_latest_filed(records: list[dict]) -> list[dict]:
     """Keep the most recently filed value per (symbol, unit, period, span).
 
@@ -138,6 +167,7 @@ def _dedup_latest_filed(records: list[dict]) -> list[dict]:
     restatements, prior-period comparatives). The latest filing wins so the
     reference value is used rather than an early estimate or a stale comparative.
     """
+    _warn_thousandfold_revisions(records)
     best: dict[tuple, dict] = {}
     for r in records:
         key = (
