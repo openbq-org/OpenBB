@@ -158,10 +158,11 @@ class TestManufacturing:
 class TestServiceSector:
     """Tests for the service-sector survey fetcher."""
 
-    def test_parses_and_filters(self, monkeypatch):
+    @pytest.mark.parametrize("sheet", ["Non-Mfg Historical Series", "Non-Mfg Series"])
+    def test_parses_and_filters(self, monkeypatch, sheet):
         """The non-mfg sheet parses and dates filter."""
         content = _workbook(
-            "Non-Mfg Historical Series",
+            sheet,
             ["date", "sa_svc_revs_sales_c", "nsa_svc_demand_c"],
             [
                 [datetime(2026, 5, 1), 14, 15],
@@ -185,6 +186,14 @@ class TestServiceSector:
             if r.adjustment == "Seasonally Adjusted" and r.horizon == "Current"
         )
         assert revenues == -1
+
+    def test_unknown_sheet_is_not_guessed(self):
+        """An unrelated sheet cannot be substituted for the survey."""
+        query = FederalReserveRichmondServiceSectorFetcher.transform_query({})
+        with pytest.raises(ValueError, match="Worksheet named"):
+            FederalReserveRichmondServiceSectorFetcher.transform_data(
+                query, [{"_raw": _survey_workbook("Unrelated")}]
+            )
 
     def test_empty_raises(self, monkeypatch):
         """An empty response raises ``EmptyDataError``."""
