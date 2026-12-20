@@ -72,11 +72,22 @@ class FederalReserveRichmondServiceSectorFetcher(
         **kwargs: Any,
     ) -> list[FederalReserveRichmondServiceSectorData]:
         """Decode the service-sector-survey sheet into wide indicator records."""
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
         from openbb_federal_reserve.utils.richmond_surveys import parse_survey_wide
 
-        records = parse_survey_wide(
-            data[0]["_raw"], SHEET, query.start_date, query.end_date
-        )
+        content = data[0]["_raw"]
+        book = load_workbook(BytesIO(content), read_only=True)
+        try:
+            # Preserve the historical sheet if both names are present.
+            sheet = SHEET
+            if SHEET not in book.sheetnames and "Non-Mfg Series" in book.sheetnames:
+                sheet = "Non-Mfg Series"
+        finally:
+            book.close()
+        records = parse_survey_wide(content, sheet, query.start_date, query.end_date)
         return [
             FederalReserveRichmondServiceSectorData.model_validate(record)
             for record in records
