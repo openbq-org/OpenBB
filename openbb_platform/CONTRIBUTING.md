@@ -477,6 +477,59 @@ Any command that uses the `Fetcher` class you've just defined will call the `tra
 
 If you're not sure what's a command and why is it even using the `Fetcher` class, follow along!
 
+#### Example: preserve market IDs in snapshot data
+
+When an extension returns several markets for the same underlying, keep one
+record per `(source, chain_id, market_id)`. Keying by the underlying alone
+overwrites distinct pools, while averaging it mixes rates from different pools.
+Keep each record's source timestamp and original funding interval. This example
+takes an already-normalized hourly rate; a missing rate stays null, not zero.
+
+The following example uses synthetic records and does not call a provider.
+Return the records (or validated data models) from a router, and build the
+DataFrame only in the notebook or test, not in the API response.
+
+```python
+import pandas as pd
+
+columns = [
+    "source", "chain_id", "market_id", "underlying", "quote",
+    "source_timestamp", "open_interest", "hourly_funding_rate", "funding_interval_hours",
+]
+
+
+def snapshot_rows(rows, underlying, market_id=None):
+    return [
+        row for row in rows
+        if row["underlying"] == underlying
+        and (market_id is None or row["market_id"] == market_id)
+    ]
+
+
+common = {
+    "source": "demo",
+    "chain_id": 97,
+    "underlying": "BTC",
+    "quote": "USDC",
+    "source_timestamp": "2026-01-01T00:00:00Z",
+    "funding_interval_hours": 8,
+}
+rows = [
+    {**common, "market_id": "pool-a", "open_interest": 30, "hourly_funding_rate": 0.001},
+    {**common, "market_id": "pool-b", "open_interest": 55, "hourly_funding_rate": -0.002},
+]
+frame = pd.DataFrame.from_records(snapshot_rows(rows, "BTC"), columns=columns)
+assert frame[["source", "chain_id", "market_id"]].drop_duplicates().shape[0] == 2
+assert frame["hourly_funding_rate"].tolist() == [0.001, -0.002]
+assert [row["market_id"] for row in snapshot_rows(rows, "BTC", "pool-b")] == ["pool-b"]
+
+missing = [{**rows[0], "hourly_funding_rate": None}]
+assert pd.isna(pd.DataFrame.from_records(snapshot_rows(missing, "BTC"),
+                                        columns=columns).iloc[0]["hourly_funding_rate"])
+empty = pd.DataFrame.from_records(snapshot_rows(rows, "ETH"), columns=columns)
+assert empty.empty and empty.columns.tolist() == columns
+```
+
 #### OpenBB Platform commands
 
 The OpenBB Platform will enable you to query and output your data in a very simple way.
