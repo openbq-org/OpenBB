@@ -131,10 +131,10 @@ class FinraOTCAggregateFetcher(
 
         async with query_api_session() as api:
             if query.symbol:
-                symbols = [
-                    symbol.replace("-", ".").replace("/", ".")
-                    for symbol in split_symbols(query.symbol)
-                ]
+                # Normalize class separators before split_symbols removes duplicates.
+                symbols = split_symbols(
+                    query.symbol.replace("-", ".").replace("/", ".")
+                )
                 pages = await asyncio.gather(
                     *(
                         api.query(

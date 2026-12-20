@@ -20,14 +20,16 @@ def _fetch(params):
 class TestSymbolHistory:
     """Symbol queries return each symbol's full weekly history."""
 
-    def test_history(self, fake_session, response):
-        """Every week of every symbol is returned in symbol and week order."""
-        fake_session("otc_aggregate_symbol")
-        result = _fetch({"symbol": "AAPL,BRK-B"})
+    @pytest.mark.parametrize("symbols", ["AAPL,BRK-B", "AAPL,BRK-B,BRK.B,BRK/B"])
+    def test_history(self, fake_session, symbols):
+        """Each symbol's weekly history is fetched once, even with class aliases."""
+        session = fake_session("otc_aggregate_symbol")
+        result = _fetch({"symbol": symbols})
 
         assert all(isinstance(row, FinraOTCAggregateData) for row in result)
         assert {row.symbol for row in result} == {"AAPL", "BRK.B"}
         assert len(result) == 496
+        assert len(session.calls) == 2
 
         apple = [row for row in result if row.symbol == "AAPL"]
         weeks = [row.week_start_date for row in apple]
