@@ -13,11 +13,15 @@ def anchor() -> pd.Timestamp:
 
 
 def test_period_start_one_month(anchor):
-    assert fh.period_start(anchor, "1 Month") == anchor - pd.DateOffset(months=1)
+    start = fh.period_start(anchor, "1 Month")
+    previous = anchor - pd.DateOffset(months=1)
+    assert previous < start <= previous + pd.Timedelta(days=1)
 
 
 def test_period_start_three_month(anchor):
-    assert fh.period_start(anchor, "3 Month") == anchor - pd.DateOffset(months=3)
+    start = fh.period_start(anchor, "3 Month")
+    previous = anchor - pd.DateOffset(months=3)
+    assert previous < start <= previous + pd.Timedelta(days=1)
 
 
 def test_period_start_ytd(anchor):
@@ -25,11 +29,15 @@ def test_period_start_ytd(anchor):
 
 
 def test_period_start_one_year(anchor):
-    assert fh.period_start(anchor, "1 Year") == anchor - pd.DateOffset(years=1)
+    start = fh.period_start(anchor, "1 Year")
+    previous = anchor - pd.DateOffset(years=1)
+    assert previous < start <= previous + pd.Timedelta(days=1)
 
 
 def test_period_start_three_year(anchor):
-    assert fh.period_start(anchor, "3 Year") == anchor - pd.DateOffset(years=3)
+    start = fh.period_start(anchor, "3 Year")
+    previous = anchor - pd.DateOffset(years=3)
+    assert previous < start <= previous + pd.Timedelta(days=1)
 
 
 def test_period_start_max(anchor):
@@ -39,6 +47,19 @@ def test_period_start_max(anchor):
 def test_period_start_invalid(anchor):
     with pytest.raises(ValueError, match="Unsupported period"):
         fh.period_start(anchor, "1 Decade")
+
+
+@pytest.mark.parametrize("freq", ["MS", "ME"])
+@pytest.mark.parametrize("last", ["2024-02", "2024-11", "2024-12"])
+@pytest.mark.parametrize(
+    ("period", "months"),
+    [("1 Month", 1), ("3 Month", 3), ("1 Year", 12), ("3 Year", 36)],
+)
+def test_period_start_counts_monthly_observations(freq, last, period, months):
+    end = pd.Timestamp(last) + pd.offsets.MonthEnd(0)
+    dates = pd.date_range("2018-01-01", end, freq=freq)
+    start = fh.period_start(dates[-1], period)
+    assert (dates >= start).sum() == months
 
 
 def test_align_inputs_happy_path(target_returns_data, factor_matrix_data):

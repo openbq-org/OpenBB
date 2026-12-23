@@ -17,24 +17,30 @@ _DEFAULT_PERIODS: tuple[str, ...] = (
 
 
 def period_start(max_date: "Timestamp", period: str):
-    """Return the inclusive start date for a named look-back period."""
-    from pandas import DateOffset, Timestamp
+    """Return the inclusive start date for a named look-back period.
 
-    if period == "1 Month":
-        return max_date - DateOffset(months=1)
-    if period == "3 Month":
-        return max_date - DateOffset(months=3)
+    The start is just after the same date one look-back earlier, so "1 Year" of
+    monthly data has 12 observations. When `max_date` is a month-end, the earlier
+    date is moved to its month-end too.
+    """
+    from pandas import DateOffset, Timedelta, Timestamp
+    from pandas.tseries.offsets import MonthEnd
+
     if period == "YTD":
         return Timestamp(f"{max_date.year}-01-01")
-    if period == "1 Year":
-        return max_date - DateOffset(years=1)
-    if period == "3 Year":
-        return max_date - DateOffset(years=3)
     if period == "Max":
         return None
-    raise ValueError(
-        f"Unsupported period '{period}'. Expected one of: {list(_DEFAULT_PERIODS)}."
-    )
+
+    look_back = {"1 Month": 1, "3 Month": 3, "1 Year": 12, "3 Year": 36}
+    if period not in look_back:
+        raise ValueError(
+            f"Unsupported period '{period}'. Expected one of: {list(_DEFAULT_PERIODS)}."
+        )
+
+    start = max_date - DateOffset(months=look_back[period])
+    if max_date.is_month_end:
+        start += MonthEnd(0)
+    return start + Timedelta(microseconds=1)
 
 
 def align_inputs(
