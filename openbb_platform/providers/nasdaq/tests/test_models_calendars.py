@@ -54,6 +54,23 @@ class TestCalendarDividend:
         assert rows[0].symbol == "AAPL"
         assert rows[0].amount == pytest.approx(0.26)
 
+    def test_sorts_ex_dates_across_years(self):
+        """January follows the previous December despite the month-first format."""
+        query = NasdaqCalendarDividendFetcher.transform_query(
+            {"start_date": date(2025, 12, 31), "end_date": date(2026, 1, 2)}
+        )
+        raw = [
+            {"symbol": "AAPL", "dividend_Ex_Date": "12/31/2025"},
+            {"symbol": "MSFT", "dividend_Ex_Date": "01/02/2026"},
+        ]
+
+        rows = NasdaqCalendarDividendFetcher.transform_data(query, raw)
+
+        assert [row.ex_dividend_date for row in rows] == [
+            date(2026, 1, 2),
+            date(2025, 12, 31),
+        ]
+
     def test_empty_raises(self):
         """A window with no dividends is reported."""
         query = NasdaqCalendarDividendFetcher.transform_query(WINDOW)
