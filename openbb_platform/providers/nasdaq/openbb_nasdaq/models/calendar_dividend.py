@@ -128,7 +128,7 @@ class NasdaqCalendarDividendFetcher(
         """Return the transformed data."""
         if not data:
             raise EmptyDataError("The request was returned empty.")
-        return [
-            NasdaqCalendarDividendData.model_validate(d)
-            for d in sorted(data, key=lambda x: x["dividend_Ex_Date"], reverse=True)
-        ]
+        # Nasdaq's MM/DD/YYYY strings do not sort chronologically across years.
+        rows = [NasdaqCalendarDividendData.model_validate(d) for d in data]
+        rows.sort(key=lambda row: row.ex_dividend_date, reverse=True)
+        return rows
