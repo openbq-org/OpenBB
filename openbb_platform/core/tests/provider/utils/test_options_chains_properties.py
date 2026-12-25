@@ -424,11 +424,19 @@ class TestFilterDataExtended:
         with pytest.raises(OpenBBError, match="stat must be one of"):
             chain.filter_data(stat="bogus")
 
-    def test_filter_by_moneyness(self, chain):
-        from pandas import DataFrame
-
-        result = chain.filter_data(moneyness="otm")
-        assert isinstance(result, DataFrame)
+    @pytest.mark.parametrize(
+        ("moneyness", "call_strikes", "put_strikes"),
+        [
+            ("otm", [100.0, 105.0, 110.0, 120.0], [80.0, 90.0, 95.0, 100.0]),
+            ("itm", [80.0, 90.0, 95.0, 100.0], [100.0, 105.0, 110.0, 120.0]),
+        ],
+    )
+    def test_filter_by_moneyness(self, chain, moneyness, call_strikes, put_strikes):
+        result = chain.filter_data(moneyness=moneyness)
+        calls = result[result.option_type == "call"]
+        puts = result[result.option_type == "put"]
+        assert sorted(calls.strike.unique()) == call_strikes
+        assert sorted(puts.strike.unique()) == put_strikes
 
     def test_filter_by_date(self, chain):
         from pandas import DataFrame
