@@ -1683,7 +1683,6 @@ class OptionsChainsProperties(Data):
         from pandas import DataFrame, concat
 
         data = self.dataframe
-        expiration: str = ""
         if self.has_iv is False:
             raise OpenBBError("Error: 'implied_volatility' field not found.")
 
@@ -1710,8 +1709,7 @@ class OptionsChainsProperties(Data):
             date = None
 
         if date is not None:
-            if date not in self.expirations:
-                expiration = self._get_nearest_expiration(date, df=data)
+            expiration = self._get_nearest_expiration(date, df=data)
             data = data[data.expiration.astype(str) == expiration]
 
         days = data.dte.unique().tolist()
