@@ -353,9 +353,13 @@ class OptionsChainsProperties(Data):
         if moneyness is not None:
             df_calls = DataFrame(
                 df[df.strike >= df.underlying_price].query("option_type == 'call'")
+                if moneyness == "otm"
+                else df[df.strike <= df.underlying_price].query("option_type == 'call'")
             )
             df_puts = DataFrame(
                 df[df.strike <= df.underlying_price].query("option_type == 'put'")
+                if moneyness == "otm"
+                else df[df.strike >= df.underlying_price].query("option_type == 'put'")
             )
             df = concat([df_calls, df_puts])
 
