@@ -244,13 +244,58 @@ def test_get_portfolio_data_portfolio_measures():
 
 @pytest.mark.record_http
 def test_get_portfolio_data_daily_dataset():
-    """A daily portfolio dataset is parsed without a frequency filter."""
+    """A daily portfolio dataset is correctly filtered by frequency."""
     dfs, metadata = helpers.get_portfolio_data(
         "Portfolios_Formed_on_ME_Daily_CSV.zip",
         measure="value",
+        frequency="daily",
     )
+
     assert isinstance(dfs, list)
     assert dfs
+    assert isinstance(metadata, list)
+    assert metadata
+    assert {item["frequency"] for item in metadata} == {"daily"}
+
+
+@pytest.mark.parametrize(
+    ("dataset", "frequency", "dates"),
+    [
+        (
+            "F-F_Research_Data_Factors_daily_CSV.zip",
+            "daily",
+            ("19260701", "19260702", "19260706"),
+        ),
+        (
+            "F-F_Research_Data_Factors_weekly_CSV.zip",
+            "weekly",
+            ("19260702", "19260710", "19260717"),
+        ),
+    ],
+)
+def test_get_portfolio_data_factor_frequency(monkeypatch, dataset, frequency, dates):
+    """Factor datasets without table metadata use the dataset frequency."""
+    csv_data = "\n".join(
+        [
+            "Example factor dataset",
+            "",
+            ",Mkt-RF,SMB,HML,RF",
+            *[f"{date},1.5,-0.6,-0.9,0.06" for date in dates],
+            "",
+        ]
+    )
+
+    monkeypatch.setattr(helpers, "download_file", lambda dataset: csv_data)
+
+    dfs, metadata = helpers.get_portfolio_data(
+        dataset,
+        frequency=frequency,
+    )
+
+    assert dfs
+    assert metadata
+    assert len(dfs[0]) == len(dates)
+    assert {item["frequency"] for item in metadata} == {frequency}
 
 
 @pytest.mark.record_http
@@ -401,6 +446,36 @@ def test_process_csv_tables_bad_dates_fallback():
 
     assert len(dataframes) == 1
     assert metadata[0]["frequency"] == "monthly"
+
+
+@pytest.mark.parametrize(
+    ("description", "default_frequency", "expected"),
+    [
+        ("DAILY", "monthly", "daily"),
+        ("weekly", "monthly", "weekly"),
+        ("Annual Returns", "monthly", "annual"),
+        ("ANNUAL RETURNS", "monthly", "annual"),
+        ("Monthly Returns", "daily", "monthly"),
+        ("", "weekly", "weekly"),
+        ("", "daily", "daily"),
+        ("", "monthly", "monthly"),
+    ],
+)
+def test_process_csv_tables_frequency(description, default_frequency, expected):
+    """Explicit table metadata takes precedence over the default frequency"""
+    table = {
+        "meta": description,
+        "headers": ["Date", "A"],
+        "rows": [["19260702", "1.0"]],
+        "is_annual": False,
+    }
+
+    _, metadata = helpers.process_csv_tables(
+        [table],
+        default_frequency=default_frequency,
+    )
+
+    assert metadata[0]["frequency"] == expected
 
 
 # ---------------------------------------------------------------------------

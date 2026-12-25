@@ -322,7 +322,11 @@ def read_csv_file(data: str):
     return tables, general_desc_text
 
 
-def process_csv_tables(tables, general_description="") -> tuple:
+def process_csv_tables(
+    tables,
+    general_description="",
+    default_frequency: str = "monthly",
+) -> tuple:
     """Convert parsed table dictionaries from CSV files to pandas DataFrames.
 
     Note: This function is not intended for direct use, it is called by `get_portfolio_data`.
@@ -373,9 +377,17 @@ def process_csv_tables(tables, general_description="") -> tuple:
         table_meta_desc = table["meta"].strip()
 
         # Determine frequency from the table's metadata
-        frequency = "monthly"
-        if "Annual" in table_meta_desc:
+        normalized_description = table_meta_desc.lower()
+        frequency = default_frequency
+
+        if "annual" in normalized_description:
             frequency = "annual"
+        elif "monthly" in normalized_description:
+            frequency = "monthly"
+        elif "daily" in normalized_description:
+            frequency = "daily"
+        elif "weekly" in normalized_description:
+            frequency = "weekly"
 
         # Create metadata entry
         table_meta = {
@@ -777,8 +789,8 @@ def get_portfolio_data(
     dataset : str
         The dataset to retrieve. Must be one of the available datasets in DATASET_CHOICES.
     frequency : Optional[str]
-        The frequency of the data to return. Can be 'monthly', 'annual', or 'daily'.
-        If None, defaults to 'monthly'.
+        The frequency of the data to return. Can be 'monthly', 'annual', 'daily', or 'weekly'.
+        If None, no frequency filter is applied.
     measure : Optional[str]
         The measure of the data to return.
         Can be 'value', 'equal', 'number_of_firms', or 'firm_size'.
@@ -795,9 +807,9 @@ def get_portfolio_data(
     ValueError
         When an invalid combination of parameters or unsupported values are supplied.
     """
-    if frequency and frequency.lower() not in ["monthly", "annual", "daily"]:
+    if frequency and frequency.lower() not in ["monthly", "annual", "daily", "weekly"]:
         raise ValueError(
-            f"Frequency {frequency} not supported. Choose from 'monthly', 'annual', or 'daily'."
+            f"Frequency {frequency} not supported. Choose from 'monthly', 'annual', 'daily', or 'weekly'."
         )
     if measure and measure not in ["value", "equal", "number_of_firms", "firm_size"]:
         raise ValueError(
@@ -811,9 +823,17 @@ def get_portfolio_data(
     if "Factor" in dataset:
         measure = None
 
+    dataset_tokens = dataset.lower().replace("_", " ").split()
+    default_frequency = "monthly"
+
+    if "daily" in dataset_tokens:
+        default_frequency = "daily"
+    elif "weekly" in dataset_tokens:
+        default_frequency = "weekly"
+
     file = download_file(dataset)
     table, desc = read_csv_file(file)
-    dfs, metadata = process_csv_tables(table, desc)
+    dfs, metadata = process_csv_tables(table, desc, default_frequency=default_frequency)
 
     if frequency:
         out_dfs = [
