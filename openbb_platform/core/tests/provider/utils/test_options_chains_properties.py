@@ -559,6 +559,12 @@ class TestSkewExtended:
         result = chain.skew(date=30)
         assert isinstance(result, DataFrame)
 
+    @pytest.mark.parametrize("moneyness", [None, 10.0])
+    def test_skew_listed_expiration(self, chain, moneyness):
+        expiration = chain.expirations[1]
+        result = chain.skew(date=expiration, moneyness=moneyness)
+        assert result.Expiration.unique().tolist() == [expiration]
+
 
 @requires_pandas
 class TestGetStatBranches:
