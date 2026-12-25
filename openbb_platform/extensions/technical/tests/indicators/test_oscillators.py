@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
+import pandas as pd
 import pytest
 from openbb_core.app.utils import df_to_basemodel
+from openbb_core.provider.abstract.data import Data
 
 from openbb_technical.indicators.oscillators import (
     AwesomeOscillatorData,
@@ -121,6 +126,100 @@ class TestFisher:
     def test_custom_signal(self, long_records):
         result = fisher(FisherQueryParams(data=long_records, signal=3))
         assert result.results
+
+    @staticmethod
+    def _run_fisher(
+        dates: pd.DatetimeIndex,
+        high_vals: np.ndarray,
+        low_vals: np.ndarray,
+        length: int,
+        signal: int = 1,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        records = [
+            Data(date=d.date(), high=float(hi), low=float(lo))
+            for d, hi, lo in zip(dates, high_vals, low_vals, strict=True)
+        ]
+        res = fisher(FisherQueryParams(data=records, length=length, signal=signal))
+        return (
+            np.array([r.fisher for r in res.results], dtype=float),
+            np.array([r.signal for r in res.results], dtype=float),
+        )
+
+    def test_sub_0001_range_matches_ehlers_formula(self):
+        # Strictly increasing hl2 = [1e-5, 2e-5, 3e-5, 4e-5], so every 2-bar
+        # window has range 1e-5 (< 0.001) and normalized position +0.5.
+        dates = pd.date_range("2021-01-01", periods=4, freq="D")
+        base = np.array([1e-5, 2e-5, 3e-5, 4e-5])
+        fisher_vals, signal_vals = self._run_fisher(
+            dates, base + 1e-6, base - 1e-6, length=2, signal=1
+        )
+        assert len(fisher_vals) == 2
+
+        v1 = 0.33
+        fish1 = 0.5 * math.log((1.0 + v1) / (1.0 - v1))
+        v2 = 0.33 + 0.67 * v1
+        fish2 = 0.5 * math.log((1.0 + v2) / (1.0 - v2)) + 0.5 * fish1
+
+        assert fisher_vals[0] == pytest.approx(fish1, rel=1e-12)
+        assert signal_vals[0] == pytest.approx(0.0, abs=1e-12)
+        assert fisher_vals[1] == pytest.approx(fish2, rel=1e-12)
+        assert signal_vals[1] == pytest.approx(fish1, rel=1e-12)
+
+    def test_scale_invariance_and_narrow_range_near_one(self):
+        rng = np.random.default_rng(42)
+        n, length = 300, 9
+        close = 100.0 + np.cumsum(rng.normal(0.0, 1.0, n))
+        high_vals = close + rng.uniform(0.2, 1.5, n)
+        low_vals = close - rng.uniform(0.2, 1.5, n)
+        dates = pd.date_range("2021-01-01", periods=n, freq="D")
+
+        base_fisher, base_signal = self._run_fisher(dates, high_vals, low_vals, length)
+        assert base_fisher[-1] == pytest.approx(-2.379427, abs=1e-6)
+
+        for scale in (1e-4, 1e-6):
+            scaled_fisher, scaled_signal = self._run_fisher(
+                dates, high_vals * scale, low_vals * scale, length
+            )
+            np.testing.assert_allclose(
+                scaled_fisher, base_fisher, rtol=1e-12, atol=1e-12
+            )
+            np.testing.assert_allclose(
+                scaled_signal, base_signal, rtol=1e-12, atol=1e-12
+            )
+
+        # Quotes near 1.0 whose rolling hl2 range stays below 0.001.
+        near_one_high = 1.0 + (high_vals - 100.0) * 1e-5
+        near_one_low = 1.0 + (low_vals - 100.0) * 1e-5
+        near_fisher, near_signal = self._run_fisher(
+            dates, near_one_high, near_one_low, length
+        )
+        np.testing.assert_allclose(near_fisher, base_fisher, rtol=1e-9, atol=1e-9)
+        np.testing.assert_allclose(near_signal, base_signal, rtol=1e-9, atol=1e-9)
+
+    def test_clamping_falling_and_flat_windows(self):
+        dates = pd.date_range("2021-01-01", periods=40, freq="D")
+
+        # Monotone falling series exercises the lower clamp (v < -0.99 -> -0.999).
+        falling = np.linspace(100.0, 61.0, 40)
+        fall_vals, _ = self._run_fisher(dates, falling + 0.5, falling - 0.5, length=5)
+        fall_small_vals, _ = self._run_fisher(
+            dates, (falling + 0.5) * 1e-6, (falling - 0.5) * 1e-6, length=5
+        )
+        assert np.all(np.isfinite(fall_vals))
+        assert fall_vals[-1] < -5.0
+        np.testing.assert_allclose(fall_small_vals, fall_vals, rtol=1e-12, atol=1e-12)
+
+        # Flat stretch (hlr == 0) followed by upward movement remains finite
+        # and scale-invariant.
+        flat_then_up = np.concatenate([np.full(20, 100.0), 100.0 + np.arange(1, 21)])
+        flat_vals, _ = self._run_fisher(
+            dates, flat_then_up + 0.5, flat_then_up - 0.5, length=5
+        )
+        flat_small_vals, _ = self._run_fisher(
+            dates, (flat_then_up + 0.5) * 1e-6, (flat_then_up - 0.5) * 1e-6, length=5
+        )
+        assert np.all(np.isfinite(flat_vals))
+        np.testing.assert_allclose(flat_small_vals, flat_vals, rtol=1e-12, atol=1e-12)
 
 
 class TestCg:

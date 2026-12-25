@@ -341,16 +341,34 @@ class FisherData(Data):
 )
 def fisher(params: FisherQueryParams) -> OBBject[list[FisherData]]:
     """Calculate Ehlers' Fisher Transform of price with a signal line."""
-    import pandas_ta as ta  # noqa: F401
+    import math
+
+    import pandas as pd
 
     validate_data(params.data, [params.length, params.signal])
     df = basemodel_to_df(params.data, index=params.index)
-    table = df.ta.fisher(length=params.length, signal=params.signal)
-    fisher_col = f"FISHERT_{params.length}_{params.signal}"
-    signal_col = f"FISHERTs_{params.length}_{params.signal}"
+    hl2 = 0.5 * (df["high"].astype(float) + df["low"].astype(float))
+    highest_hl2 = hl2.rolling(params.length).max()
+    lowest_hl2 = hl2.rolling(params.length).min()
+    hlr = highest_hl2 - lowest_hl2
+    position = (hl2 - lowest_hl2) / hlr.mask(hlr == 0, 1.0) - 0.5
+
+    value = 0.0
+    pos_vals = position.tolist()
+    result: list[float] = [math.nan] * (params.length - 1) + [0.0]
+    for i in range(params.length, len(pos_vals)):
+        value = 0.66 * pos_vals[i] + 0.67 * value
+        if value < -0.99:
+            value = -0.999
+        elif value > 0.99:
+            value = 0.999
+        result.append(0.5 * (math.log((1.0 + value) / (1.0 - value)) + result[i - 1]))
+
+    fisher_series = pd.Series(result, index=df.index)
     out = (
-        table[[fisher_col, signal_col]]
-        .rename(columns={fisher_col: "fisher", signal_col: "signal"})
+        pd.DataFrame(
+            {"fisher": fisher_series, "signal": fisher_series.shift(params.signal)}
+        )
         .dropna()
         .reset_index()
         .rename(columns={params.index: "date"})
