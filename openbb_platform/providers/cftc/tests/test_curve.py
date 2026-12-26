@@ -53,6 +53,13 @@ def _irs(
     return record
 
 
+def test_curve_conventions_reuse_iterator_for_fallback_swap_family():
+    record = _irs("NA/Swap Fxd Flt USD", "USD", "A005", freq="MNTH", freq_mult="6")
+
+    assert curve_day_count_basis(iter([record]), "USD", TRADE_DATE) == 365.0
+    assert curve_payment_period(iter([record]), "USD", TRADE_DATE) == 182
+
+
 def test_curve_day_count_basis_reads_the_reported_code():
     records = [_irs("NA/Swap Fxd Flt CNY", "CNY", "A005") for _ in range(3)]
 
