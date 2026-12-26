@@ -5,6 +5,7 @@ from datetime import (
     UTC,
     date as dateType,
 )
+from math import isfinite
 
 
 def _is_closed_date(trade_date: dateType) -> bool:
@@ -67,9 +68,11 @@ def parse_notional(value: str | None) -> tuple[float | None, bool]:
         return None, capped
 
     try:
-        return float(text.replace(",", "")), capped
+        amount = float(text.replace(",", ""))
     except ValueError:
         return None, capped
+
+    return (amount if isfinite(amount) else None), capped
 
 
 def parse_rate(record: dict) -> float | None:
@@ -85,7 +88,7 @@ def parse_rate(record: dict) -> float | None:
         except ValueError:
             continue
 
-        if rate:
+        if rate and isfinite(rate):
             return rate
 
     return None
