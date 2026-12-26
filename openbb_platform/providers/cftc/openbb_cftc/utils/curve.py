@@ -1,6 +1,6 @@
 """Swap curve construction from DTCC PPD slice records."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from datetime import (
     UTC,
     date as dateType,
@@ -1111,6 +1111,9 @@ def curve_day_count_basis(
 
     default_code = OIS_INDICES.get(currency.upper(), {}).get("day_count", "A004")
 
+    if isinstance(records, Iterator):
+        records = list(records)
+
     for fisn in rate_curve_fisns(currency):
         observations = extract_observations(
             records, trade_date=trade_date, fisn=fisn, currency=currency
@@ -1148,6 +1151,9 @@ def curve_payment_period(
 ) -> int:
     """Fixed-leg coupon period a currency's rate curve is bootstrapped on, annual by default."""
     from openbb_cftc.utils.constants import OIS_PAYMENT_PERIOD_DAYS, rate_curve_fisns
+
+    if isinstance(records, Iterator):
+        records = list(records)
 
     for fisn in rate_curve_fisns(currency):
         observations = extract_observations(
