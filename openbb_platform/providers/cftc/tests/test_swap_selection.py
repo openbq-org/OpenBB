@@ -360,6 +360,29 @@ def test_advance_rolls_in_the_reported_calendar_unit():
     assert _advance(date(2026, 7, 21), "DAIL", 1) == date(2026, 7, 22)
 
 
+def test_leg_periods_restores_the_roll_day_after_february():
+    start = date(2025, 1, 31)
+    periods = leg_periods(
+        start, start, date(2025, 4, 15), 100.0, 360.0, ("MNTH", 1), 365
+    )
+
+    assert [start + timedelta(days=p["end_days"]) for p in periods] == [
+        date(2025, 2, 28),
+        date(2025, 3, 31),
+        date(2025, 4, 15),
+    ]
+
+
+def test_leg_periods_returns_to_leap_day_without_an_extra_stub():
+    start = date(2024, 2, 29)
+    periods = leg_periods(
+        start, start, date(2028, 2, 29), 100.0, 360.0, ("YEAR", 1), 365
+    )
+
+    assert len(periods) == 4
+    assert start + timedelta(days=periods[-1]["end_days"]) == date(2028, 2, 29)
+
+
 def test_leg_periods_expi_is_one_payment_at_expiry():
     curve = date(2026, 7, 21)
     periods = leg_periods(

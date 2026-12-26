@@ -150,12 +150,16 @@ def leg_periods(
             return
 
         if frequency is not None:
+            unit, count = frequency
             current = start
+            step = 1
 
+            # A short month should not change the roll day of later coupons.
             while current < expiration:
-                finish = min(_advance(current, *frequency), expiration)
+                finish = min(_advance(start, unit, step * count), expiration)
                 add(current, finish, size)
                 current = finish
+                step += 1
 
             return
 
