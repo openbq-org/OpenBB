@@ -177,6 +177,10 @@ class Country(str):
         """
         val = str(value).strip()
 
+        # snake_case keys have no commas or apostrophes, so the spaced name can miss them
+        if val.lower() in _COUNTRY_LOOKUP:
+            return _COUNTRY_LOOKUP[val.lower()]
+
         if "_" in val:
             val = val.replace("_", " ")
 
