@@ -340,6 +340,69 @@ class TestEconomicCalendar:
 
         assert seen == []
 
+    def test_requests_following_day_and_stamps_release_date(self, monkeypatch):
+        """Each weekday requests X+1 (including Saturday for Friday) and stamps X."""
+        seen: list[str] = []
+
+        def _payload(path):
+            if path.endswith("2026-11-21"):
+                return {
+                    "rows": [
+                        {
+                            "gmt": "10:00",
+                            "country": "United States",
+                            "eventName": "Michigan Consumer Sentiment",
+                        }
+                    ]
+                }
+            return {
+                "rows": [
+                    {
+                        "gmt": "08:30",
+                        "country": "United States",
+                        "eventName": f"Event for {path.split('=')[-1]}",
+                    }
+                ]
+            }
+
+        patch_data(monkeypatch, _payload, seen)
+        query = NasdaqEconomicCalendarFetcher.transform_query(
+            {"start_date": date(2026, 11, 16), "end_date": date(2026, 11, 22)}
+        )
+        raw = asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+
+        assert seen == [
+            f"calendar/economicevents?date=2026-11-{day}"
+            for day in (17, 18, 19, 20, 21)
+        ]
+        by_event = {r["eventName"]: r["date"] for r in raw}
+        assert by_event["Michigan Consumer Sentiment"] == "2026-11-20 10:00"
+        assert by_event["Event for 2026-11-17"] == "2026-11-16 08:30"
+
+    def test_single_friday_query_requests_saturday(self, monkeypatch):
+        """Querying a single Friday fetches Saturday and stamps Friday's date."""
+        seen: list[str] = []
+        patch_data(
+            monkeypatch,
+            {
+                "rows": [
+                    {
+                        "gmt": "13:00",
+                        "country": "United States",
+                        "eventName": "Baker Hughes U.S. Rig Count",
+                    }
+                ]
+            },
+            seen,
+        )
+        query = NasdaqEconomicCalendarFetcher.transform_query(
+            {"start_date": date(2026, 11, 20), "end_date": date(2026, 11, 20)}
+        )
+        raw = asyncio.run(NasdaqEconomicCalendarFetcher.aextract_data(query, None))
+
+        assert seen == ["calendar/economicevents?date=2026-11-21"]
+        assert raw[0]["date"] == "2026-11-20 13:00"
+
     def test_filters_by_country(self, monkeypatch):
         """The country filter narrows the published events."""
         patch_data(
