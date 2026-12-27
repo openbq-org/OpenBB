@@ -244,13 +244,19 @@ def read_csv_file(data: str):
 
     # Extract initial table metadata from the last line of general description
     table_metadata: str = ""
-    if general_description and (
-        "Monthly" in general_description[-1]
-        or "Annual" in general_description[-1]
-        or "Returns" in general_description[-1]
-    ):
-        table_metadata = general_description[-1]
-        general_description = general_description[:-1]
+
+    if general_description:
+        last_line = general_description[-1]
+
+        if any(
+            keyword in last_line for keyword in ("Monthly", "Annual", "Returns")
+        ) or re.search(
+            r"(?:^|--\s*)(?:daily|weekly|monthly|annual)\b",
+            last_line,
+            flags=re.IGNORECASE,
+        ):
+            table_metadata = last_line
+            general_description = general_description[:-1]
 
     general_desc_text = "\n".join(general_description)
 

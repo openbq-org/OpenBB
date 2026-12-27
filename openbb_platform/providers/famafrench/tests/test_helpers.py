@@ -788,3 +788,29 @@ def test_get_international_portfolio_ratios_monthly(monkeypatch):
         helpers.get_international_portfolio(
             country="japan", measure="ratios", frequency="monthly"
         )
+
+
+def test_get_portfolio_data_explicit_frequency_precedence(monkeypatch):
+    """Explicit table metadata overrides the dataset filename frequency."""
+    csv_data = "\n".join(
+        [
+            "Example factor dataset",
+            "weekly returns",
+            "",
+            ",Mkt-RF,SMB,HML,RF",
+            "19260702,1.5,-0.6,-0.9,0.06",
+            "19260710,0.3,-0.8,0.3,0.06",
+            "",
+        ]
+    )
+
+    monkeypatch.setattr(helpers, "download_file", lambda dataset: csv_data)
+
+    dfs, metadata = helpers.get_portfolio_data(
+        "F-F_Research_Data_Factors_daily_CSV.zip",
+        frequency="weekly",
+    )
+
+    assert dfs
+    assert len(dfs[0]) == 2
+    assert {item["frequency"] for item in metadata} == {"weekly"}
