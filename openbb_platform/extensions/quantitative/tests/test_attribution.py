@@ -101,3 +101,37 @@ def test_attribution_default_periods():
         "3 Year",
         "Max",
     ]
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "period", "count"),
+    [
+        ("2024-03-30", "2024-04-30", "1 Month", 31),
+        ("2024-02-28", "2025-02-28", "1 Year", 366),
+    ],
+)
+def test_daily_attribution_at_month_end(first, last, period, count):
+    """Exclude the calendar cutoff but keep the very next daily return."""
+    dates = pd.date_range(first, last, freq="D")
+    returns = np.full(len(dates), 0.0118)
+    returns[0] = 0.5
+    returns[1] = 0.12
+    target = df_to_basemodel(pd.DataFrame({"date": dates, "close": returns}))
+    factors = df_to_basemodel(
+        pd.DataFrame({"date": dates, "f1": np.arange(len(dates))})
+    )
+    rows = att_module.attribution(_params(target, factors, periods=[period])).results
+    assert sum(row.contribution for row in rows) == pytest.approx(
+        0.12 + (count - 1) * 0.0118
+    )
+
+
+def test_month_end_attribution_excludes_previous_month_end():
+    """A February anchor should not pull November 30 into a three-month window."""
+    dates = pd.date_range("2023-10-31", "2024-02-29", freq="ME")
+    target = df_to_basemodel(pd.DataFrame({"date": dates, "close": 0.01}))
+    factors = df_to_basemodel(
+        pd.DataFrame({"date": dates, "f1": np.arange(len(dates))})
+    )
+    rows = att_module.attribution(_params(target, factors, periods=["3 Month"])).results
+    assert sum(row.contribution for row in rows) == pytest.approx(0.03)
