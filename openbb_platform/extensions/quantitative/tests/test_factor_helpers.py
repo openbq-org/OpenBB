@@ -50,7 +50,9 @@ def test_period_start_invalid(anchor):
 
 
 @pytest.mark.parametrize("freq", ["MS", "ME"])
-@pytest.mark.parametrize("last", ["2024-02", "2024-11", "2024-12"])
+@pytest.mark.parametrize(
+    "last", ["2024-02", "2024-04", "2024-11", "2024-12", "2025-02", "2025-06"]
+)
 @pytest.mark.parametrize(
     ("period", "months"),
     [("1 Month", 1), ("3 Month", 3), ("1 Year", 12), ("3 Year", 36)],
@@ -58,7 +60,7 @@ def test_period_start_invalid(anchor):
 def test_period_start_counts_monthly_observations(freq, last, period, months):
     end = pd.Timestamp(last) + pd.offsets.MonthEnd(0)
     dates = pd.date_range("2018-01-01", end, freq=freq)
-    start = fh.period_start(dates[-1], period)
+    start = fh.period_start(dates[-1], period, month_end_series=freq == "ME")
     assert (dates >= start).sum() == months
 
 

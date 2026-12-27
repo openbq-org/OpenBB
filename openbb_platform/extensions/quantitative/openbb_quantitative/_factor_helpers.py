@@ -16,12 +16,13 @@ _DEFAULT_PERIODS: tuple[str, ...] = (
 )
 
 
-def period_start(max_date: "Timestamp", period: str):
+def period_start(max_date: "Timestamp", period: str, *, month_end_series: bool = False):
     """Return the inclusive start date for a named look-back period.
 
     The start is just after the same date one look-back earlier, so "1 Year" of
-    monthly data has 12 observations. When `max_date` is a month-end, the earlier
-    date is moved to its month-end too.
+    monthly data has 12 observations. Roll the cutoff to its month-end only
+    for a series of month-ends. A daily series ending on April 30 must still
+    include March 31 in its one-month window.
     """
     from pandas import DateOffset, Timedelta, Timestamp
     from pandas.tseries.offsets import MonthEnd
@@ -38,7 +39,7 @@ def period_start(max_date: "Timestamp", period: str):
         )
 
     start = max_date - DateOffset(months=look_back[period])
-    if max_date.is_month_end:
+    if month_end_series:
         start += MonthEnd(0)
     return start + Timedelta(microseconds=1)
 

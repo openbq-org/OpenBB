@@ -117,10 +117,11 @@ def factors(
     )
     aligned = factor_matrix.assign(**{params.target: target_series})
     max_date = cast("Timestamp", aligned.index.max())
+    month_end_series = bool(aligned.index.is_month_end.all())
     out: list[FactorRegressionData] = []
 
     for period in params.periods:
-        start = period_start(max_date, period)
+        start = period_start(max_date, period, month_end_series=month_end_series)
         window = aligned if start is None else aligned[aligned.index >= start]
         if len(window) <= len(factor_cols) + 1:
             continue
