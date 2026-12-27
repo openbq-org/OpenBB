@@ -66,6 +66,18 @@ class TestCountry:
         model = CountryTestModel(country="united_kingdom")
         assert str(model.country) == "GB"
 
+    @pytest.mark.parametrize(
+        "country, alpha_2",
+        [
+            ("korea_republic_of", "KR"),
+            ("Iran_Islamic_Republic_of", "IR"),
+            ("cote_divoire", "CI"),
+        ],
+    )
+    def test_lower_snake_case_without_punctuation(self, country, alpha_2):
+        """Snake case names should resolve when the full name has a comma or apostrophe."""
+        assert Country(country) == alpha_2
+
     def test_none_value(self):
         """None values should pass through."""
         model = CountryTestModel(country=None)
