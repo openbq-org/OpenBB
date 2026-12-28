@@ -24,6 +24,13 @@ def test_period_start_ytd(anchor):
     assert fh.period_start(anchor, "YTD") == pd.Timestamp(f"{anchor.year}-01-01")
 
 
+def test_period_start_ytd_uses_local_midnight():
+    # Sydney has different UTC offsets in June and January.
+    anchor = pd.Timestamp("2025-06-15 16:00", tz="Australia/Sydney")
+    start = fh.period_start(anchor, "YTD")
+    assert start == pd.Timestamp("2025-01-01", tz="Australia/Sydney")
+
+
 def test_period_start_one_year(anchor):
     assert fh.period_start(anchor, "1 Year") == anchor - pd.DateOffset(years=1)
 
