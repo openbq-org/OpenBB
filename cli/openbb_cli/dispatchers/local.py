@@ -27,6 +27,10 @@ class LocalDispatcher:
         for part in path.split("."):
             if not part:
                 raise CommandNotFound(f"Empty segment in command path: {path!r}")
+            if part.startswith("_"):
+                raise CommandNotFound(
+                    f"Private or dunder segment not allowed in command path: {path!r}"
+                )
             try:
                 node = getattr(node, part)
             except AttributeError as exc:
