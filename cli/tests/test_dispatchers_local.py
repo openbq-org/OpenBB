@@ -256,3 +256,49 @@ def test_run_in_obb_propagates_subprocess_failure(run_in_obb):
     with pytest.raises(AssertionError) as exc_info:
         run_in_obb("RESULT = 1/0")
     assert "ZeroDivisionError" in str(exc_info.value) or "rc=" in str(exc_info.value)
+
+
+def test_resolve_rejects_private_and_dunder_segments():
+    from types import SimpleNamespace
+
+    import pytest
+
+    root = SimpleNamespace(
+        _internal=SimpleNamespace(secret=lambda: "leak"),
+        cli_test=SimpleNamespace(echo=lambda value: value),
+    )
+    for bad_path in (
+        "_internal.secret",
+        "__class__.__subclasses__",
+        "cli_test.echo.__globals__.keys",
+        "cli_test._private",
+    ):
+        with pytest.raises(CommandNotFound):
+            LocalDispatcher._resolve(root, bad_path)
+
+
+def test_dispatch_rejects_private_and_dunder_command_paths():
+    import asyncio
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch as _patch
+
+    from openbb_cli.dispatchers.protocol import Request
+
+    fake = SimpleNamespace(
+        _command_runner=SimpleNamespace(dump=lambda: {"secret": True}),
+        cli_test=SimpleNamespace(echo=lambda value: {"echo": value}),
+    )
+    fake_module = SimpleNamespace(obb=fake)
+    with _patch.dict(sys.modules, {"openbb": fake_module}):
+        d = LocalDispatcher()
+
+    for bad_cmd in (
+        "_command_runner.dump",
+        "__class__.__subclasses__",
+        "cli_test.echo.__globals__.keys",
+    ):
+        resp = asyncio.run(d.dispatch(Request(command=bad_cmd)))
+        assert resp.ok is False
+        assert resp.error is not None
+        assert resp.error.type == "CommandNotFound"
