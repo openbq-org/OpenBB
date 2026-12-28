@@ -25,7 +25,7 @@ def period_start(max_date: "Timestamp", period: str):
     if period == "3 Month":
         return max_date - DateOffset(months=3)
     if period == "YTD":
-        return Timestamp(f"{max_date.year}-01-01")
+        return Timestamp(f"{max_date.year}-01-01", tz=max_date.tz)
     if period == "1 Year":
         return max_date - DateOffset(years=1)
     if period == "3 Year":
