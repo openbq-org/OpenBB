@@ -187,7 +187,7 @@ class FredEuroShortTermRateData(EuroShortTermRateData):
     @classmethod
     def normalize_percent(cls, v):
         """Normalize percent."""
-        return float(v) if v else None
+        return float(v) if v not in (None, "") else None
 
 
 class FredEuroShortTermRateFetcher(
@@ -253,7 +253,7 @@ class FredEuroShortTermRateFetcher(
             result=[
                 FredEuroShortTermRateData.model_validate(d)
                 for d in data.get("data", [])
-                if d.get("ECBESTRVOLWGTTRMDMNRT")
+                if d.get("ECBESTRVOLWGTTRMDMNRT") not in (None, "")
             ],
             metadata=data.get("metadata", {}),
         )

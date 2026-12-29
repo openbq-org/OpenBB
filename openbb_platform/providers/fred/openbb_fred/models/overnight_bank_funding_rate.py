@@ -192,7 +192,7 @@ class FredOvernightBankFundingRateData(OvernightBankFundingRateData):
     @classmethod
     def normalize_percent(cls, v):
         """Normalize percent."""
-        return float(v) if v else None
+        return float(v) if v not in (None, "") else None
 
 
 class FredOvernightBankFundingRateFetcher(
@@ -250,7 +250,7 @@ class FredOvernightBankFundingRateFetcher(
             result=[
                 FredOvernightBankFundingRateData.model_validate(d)
                 for d in data.get("data", [])
-                if d.get("OBFR")
+                if d.get("OBFR") not in (None, "")
             ],
             metadata=data.get("metadata", {}),
         )
