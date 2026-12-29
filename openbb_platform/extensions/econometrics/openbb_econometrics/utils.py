@@ -12,6 +12,7 @@ def get_engle_granger_two_step_cointegration_test(
 ) -> tuple[float, float, float, "Series", float, float]:
     """Run the Engle-Granger two-step cointegration test on a series pair."""
     import statsmodels.api as sm
+    from statsmodels.tsa.adfvalues import mackinnonp
     from statsmodels.tsa.stattools import adfuller
 
     warnings.simplefilter(action="ignore", category=FutureWarning)
@@ -28,9 +29,12 @@ def get_engle_granger_two_step_cointegration_test(
 
     alpha = short_run_ols_fit.params.iloc[0]
 
-    adf = adfuller(z, maxlag=1, autolag=None, result_object=True)
+    # The first-stage regression already includes an intercept. The residual
+    # test uses no trend and the two-series cointegration distribution.
+    adf = adfuller(z, maxlag=1, regression="n", autolag=None, result_object=True)
+    p_value = mackinnonp(adf.statistic, regression="c", N=2)
 
-    return c, gamma, alpha, z, adf.statistic, adf.pvalue
+    return c, gamma, alpha, z, adf.statistic, p_value
 
 
 def mock_multi_index_data():
