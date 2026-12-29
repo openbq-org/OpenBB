@@ -169,7 +169,14 @@ class FredSearchFetcher(
                 "A query is required for search_type 'full_text' or 'series_id'."
             )
 
-        if transformed_params.get("exclude_tag_names") and not transformed_params.get(
+        # The releases endpoint lists publications, not tagged series.
+        if (
+            transformed_params.get("search_type") == "release"
+            and transformed_params.get("release_id") is None
+        ):
+            transformed_params.pop("tag_names", None)
+            transformed_params.pop("exclude_tag_names", None)
+        elif transformed_params.get("exclude_tag_names") and not transformed_params.get(
             "tag_names"
         ):
             raise OpenBBError(

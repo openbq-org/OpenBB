@@ -318,6 +318,26 @@ class TestReleaseListing:
 
         assert [r.release_id for r in results] == ["10"]
 
+    @pytest.mark.parametrize(
+        ("params", "release_ids"),
+        [
+            ({"tag_names": "usa;quarterly"}, ["82", "10"]),
+            ({"exclude_tag_names": "oecd"}, ["82", "10"]),
+            (
+                {"search_type": "release", "query": "Consumer", "tag_names": "usa"},
+                ["10"],
+            ),
+        ],
+    )
+    async def test_series_tags_do_not_apply_to_the_listing(
+        self, monkeypatch, params, release_ids
+    ):
+        _serve(monkeypatch, RELEASES)
+        results = await FredSearchFetcher.fetch_data(params, CREDENTIALS)
+
+        assert isinstance(results, list)
+        assert [r.release_id for r in results] == release_ids
+
     async def test_an_unexpected_listing_response_is_reported(self, monkeypatch):
         _serve(monkeypatch, {})
 
@@ -336,6 +356,17 @@ class TestReleaseSeries:
         assert "/fred/release/series?" in seen[0]
         assert "release_id=82" in seen[0]
         assert [r.series_id for r in results] == ["UNRATE", "GDPC1"]
+
+    async def test_a_specific_release_keeps_its_series_tags(self, monkeypatch):
+        seen: list = []
+        _serve(monkeypatch, SERIESS, seen)
+        await FredSearchFetcher.fetch_data(
+            {"release_id": 82, "tag_names": "quarterly", "exclude_tag_names": "oecd"},
+            CREDENTIALS,
+        )
+
+        assert "tag_names=quarterly" in seen[0]
+        assert "exclude_tag_names=oecd" in seen[0]
 
     async def test_the_search_text_is_not_sent_for_a_release(self, monkeypatch):
         seen: list = []
