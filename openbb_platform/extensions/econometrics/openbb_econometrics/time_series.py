@@ -113,7 +113,9 @@ class CointegrationData(Data):
     gamma: float = Field(description="Slope of the long-run relationship.")
     alpha: float = Field(description="Error-correction speed of adjustment.")
     adf_stat: float = Field(description="Dickey-Fuller statistic on the residuals.")
-    p_value: float = Field(description="p-value of the Dickey-Fuller statistic.")
+    p_value: float = Field(
+        description="MacKinnon p-value for the null of no cointegration."
+    )
 
 
 class CointegrationJohansenQueryParams(QueryParams):

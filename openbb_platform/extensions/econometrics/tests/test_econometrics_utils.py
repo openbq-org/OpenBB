@@ -2,6 +2,8 @@
 
 import numpy as np
 import pandas as pd
+import pytest
+from statsmodels.tsa.stattools import coint
 
 from openbb_econometrics.utils import (
     get_engle_granger_two_step_cointegration_test,
@@ -10,13 +12,15 @@ from openbb_econometrics.utils import (
 
 
 def test_get_engle_granger_two_step_cointegration_test():
-    """Test the get_engle_granger_two_step_cointegration_test function."""
-    x = pd.Series(np.random.randn(100))
-    y = pd.Series(np.random.randn(100))
+    """Compare the residual statistic and p-value with the two-series test."""
+    walks = np.random.default_rng(7).standard_normal((120, 2)).cumsum(axis=0)
+    x, y = pd.Series(walks[:, 0]), pd.Series(walks[:, 1])
 
-    result = get_engle_granger_two_step_cointegration_test(x, y)
+    *_, statistic, p_value = get_engle_granger_two_step_cointegration_test(x, y)
 
-    assert result
+    expected = coint(x, y, trend="c", maxlag=1, autolag=None)
+    assert statistic == pytest.approx(expected.coint_t)
+    assert p_value == pytest.approx(expected.pvalue)
 
 
 def test_mock_multi_index_data():
