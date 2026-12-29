@@ -70,6 +70,7 @@ Documentation lives at [docs.openbb.co](https://docs.openbb.co).
 | `openbb-nasdaq` | `providers/nasdaq` | Nasdaq | None |
 | `openbb-oecd` | `providers/oecd` | OECD | None |
 | `openbb-sec` | `providers/sec` | SEC EDGAR | None |
+| `openbb-serpapi` | `providers/serpapi` | Google News and Google Finance via SerpApi | `serpapi_api_key` |
 | `openbb-tmx` | `providers/tmx` | TMX (Canadian markets) | None |
 | `openbb-us-eia` | `providers/eia` | U.S. Energy Information Administration | `eia_api_key` |
 
