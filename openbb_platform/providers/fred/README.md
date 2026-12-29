@@ -403,6 +403,9 @@ obb.fixedincome.rate.sofr(provider="fred").to_df()
 obb.commodity.price.spot(provider="fred").to_df()
 ```
 
+For SOFR, OBFR, and €STR, `transform="chg"` returns zero on days when the rate
+is unchanged. Days with no published rate are omitted.
+
 **Bypass the cache** for one request, reading neither the memory nor the disk tier.
 
 ```python

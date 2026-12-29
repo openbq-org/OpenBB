@@ -220,7 +220,7 @@ class FREDSOFRData(SOFRData):
     @classmethod
     def normalize_percent(cls, v):
         """Normalize percent."""
-        return float(v) if v else None
+        return float(v) if v not in (None, "") else None
 
 
 class FREDSOFRFetcher(Fetcher[FREDSOFRQueryParams, list[FREDSOFRData]]):
@@ -271,7 +271,7 @@ class FREDSOFRFetcher(Fetcher[FREDSOFRQueryParams, list[FREDSOFRData]]):
             result=[
                 FREDSOFRData.model_validate(d)
                 for d in data.get("data", [])
-                if d.get("SOFR")
+                if d.get("SOFR") not in (None, "")
             ],
             metadata=data.get("metadata", {}),
         )

@@ -974,6 +974,33 @@ class TestSeriesBackedRequests:
 class TestDistributionRows:
     """The rows the rate models that publish a whole distribution hand back."""
 
+    @pytest.mark.parametrize(
+        ("name", "rate", "percentile"),
+        [
+            ("estr", "ECBESTRVOLWGTTRMDMNRT", "ECBESTRRT25THPCTVOL"),
+            ("obfr", "OBFR", "OBFR25"),
+            ("sofr", "SOFR", "SOFR25"),
+        ],
+    )
+    def test_zero_changes_are_observations(self, monkeypatch, name, rate, percentile):
+        fetcher, rows, metadata = DISTRIBUTIONS[name]
+        _series(
+            monkeypatch,
+            [
+                {**rows[0], rate: 0.0, percentile: 0.0},
+                {**rows[0], "date": date(2024, 1, 3), rate: -0.01, percentile: 0.0},
+                {**rows[0], "date": date(2024, 1, 4), rate: None},
+            ],
+            metadata,
+        )
+
+        result = run_async(fetcher.fetch_data, {"transform": "chg"}, CREDENTIALS)
+
+        assert [(row.date, row.rate, row.percentile_25) for row in result.result] == [
+            (date(2024, 1, 2), 0.0, 0.0),
+            (date(2024, 1, 3), -0.01, 0.0),
+        ]
+
     @pytest.mark.parametrize("name", list(DISTRIBUTIONS))
     def test_a_day_without_a_complete_reading_is_dropped(self, monkeypatch, name):
         rows = _distribution(monkeypatch, name)
