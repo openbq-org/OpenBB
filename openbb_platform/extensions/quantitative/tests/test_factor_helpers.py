@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 from openbb_core.app.utils import df_to_basemodel
+from openbb_core.provider.abstract.data import Data
 
 from openbb_quantitative import _factor_helpers as fh
 
@@ -80,6 +81,39 @@ def test_align_inputs_target_missing(factor_matrix_data):
             target="close",
             index="date",
             risk_free_column=None,
+        )
+
+
+def test_align_inputs_requires_index_column():
+    data = [Data(close=0.01), Data(close=0.02)]
+    factors = [Data(mkt=0.03), Data(mkt=0.04)]
+    with pytest.raises(ValueError, match="index column 'date'"):
+        fh.align_inputs(
+            data, factors, target="close", index="date", risk_free_column=None
+        )
+
+
+def test_align_inputs_does_not_match_missing_dates():
+    data = [Data(date="2025-01-02", close=0.03), Data(close=0.9)]
+    factors = [Data(mkt=-0.1, rf=0.02), Data(date="2025-01-02", mkt=0.04, rf=0.01)]
+    matrix, target, _ = fh.align_inputs(
+        data, factors, target="close", index="date", risk_free_column="rf"
+    )
+    assert matrix.index.tolist() == [pd.Timestamp("2025-01-02")]
+    assert matrix["mkt"].tolist() == [0.04]
+    assert target.tolist() == pytest.approx([0.02])
+
+
+@pytest.mark.parametrize("duplicate", ["data", "factors_data"])
+def test_align_inputs_rejects_duplicate_matches(
+    duplicate, target_returns_data, factor_matrix_data
+):
+    data, factors = target_returns_data[:3], factor_matrix_data[:3]
+    rows = data if duplicate == "data" else factors
+    rows.append(rows[0])
+    with pytest.raises(ValueError, match="unique"):
+        fh.align_inputs(
+            data, factors, target="close", index="date", risk_free_column="rf"
         )
 
 

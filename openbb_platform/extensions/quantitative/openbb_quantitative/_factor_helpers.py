@@ -51,7 +51,7 @@ def align_inputs(
       (risk-free column excluded), and is float-typed.
     - `target_series` is the (optionally excess) target, aligned to `factor_matrix`.
     - `factor_cols` is the ordered list of factor column names.
-    Raises `ValueError` if the inputs cannot produce a non-empty aligned frame.
+    Raises `ValueError` if the inputs cannot be matched one-to-one on shared dates.
     """
     from openbb_core.app.utils import basemodel_to_df
     from pandas import to_datetime
@@ -65,12 +65,18 @@ def align_inputs(
             f" {list(target_df.columns)}."
         )
 
+    # Without an index column, pandas would interpret row numbers as timestamps.
+    if target_df.index.name != index or factor_df.index.name != index:
+        raise ValueError(
+            f"Both `data` and `factors_data` must include the index column '{index}'."
+        )
+
     target_df.index = to_datetime(target_df.index)
     factor_df.index = to_datetime(factor_df.index)
     target_df = target_df.sort_index()
     factor_df = factor_df.sort_index().astype(float, errors="ignore")
 
-    common_index = target_df.index.intersection(factor_df.index)
+    common_index = target_df.index.intersection(factor_df.index).dropna()
     if len(common_index) == 0:
         raise ValueError(
             "No overlapping dates between `data` and `factors_data` after alignment."
@@ -78,6 +84,8 @@ def align_inputs(
 
     target_series = target_df.loc[common_index, target].astype(float)
     factor_matrix = factor_df.loc[common_index].copy()
+    if not target_series.index.is_unique or not factor_matrix.index.is_unique:
+        raise ValueError("Shared dates must be unique in `data` and `factors_data`.")
 
     if risk_free_column is not None:
         if risk_free_column not in factor_matrix.columns:
