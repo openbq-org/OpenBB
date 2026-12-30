@@ -49,8 +49,10 @@ obb.quantitative.performance.sharpe_ratio(data=prices, target="close")
 ### Working with factors
 
 The factor endpoints take two payloads — a target return series and a factor
-return matrix — plus an optional risk-free column name. Both payloads must share
-the same dates, frequency, and units. Pair with any factor source; for
+return matrix — plus an optional risk-free column name. Both payloads must include
+the index column and use the same frequency and units. Only dates present in both
+payloads are used. Rows without a date are skipped, and duplicate dates in the
+overlap raise a `ValueError`. Pair with any factor source; for
 Fama-French data the [`openbb-famafrench`](../../providers/famafrench) provider
 exposes the canonical research datasets. Its monthly factors are percentages
 dated the first of each month, so convert the target to monthly returns on the
