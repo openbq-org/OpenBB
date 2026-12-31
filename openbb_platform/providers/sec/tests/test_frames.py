@@ -1119,42 +1119,37 @@ def test_get_concept_offcalendar_filer_aligned_by_frame():
     assert q2["data"][0]["calendar_period"] == "Q2"
 
 
-def test_dedup_rejects_1000x_later_filing_and_flags_conflict():
-    """A later filing differing by exact 1000x never overwrites the earlier report."""
+def test_dedup_keeps_latest_non_proxy_and_flags_1000x_conflict():
+    """Latest non-proxy periodic filing wins, while exact 1000x conflicts attach
+    scale_conflict=True and both accessions in chronological filing order."""
     base = {
-        "symbol": "TST",
+        "symbol": "TYGO",
         "unit": "USD",
-        "start": "2022-01-01",
-        "end": "2022-12-31",
-        "span": "annual",
-        "form": "10-K",
+        "start": "2024-01-01",
+        "end": "2024-03-31",
+        "span": "quarter",
+        "form": "10-Q",
     }
     records = [
-        {**base, "filed": "2023-03-01", "accn": "0001-23-0001", "val": 249_624_000},
+        # Earlier 10-Q overstated by 1000x; comparative 10-Q fixes unit scale.
+        {**base, "filed": "2024-05-15", "accn": "0001-24-0001", "val": 9_802_000_000},
+        {**base, "filed": "2025-05-15", "accn": "0001-25-0001", "val": 9_802_000},
+        # Earlier 10-Q understated by 1000x; comparative 10-Q fixes unit scale.
         {
             **base,
-            "filed": "2025-03-01",
-            "accn": "0001-25-0001",
-            "form": "10-K/A",
-            "val": 249_624,
+            "symbol": "TNLX",
+            "filed": "2022-08-15",
+            "accn": "0002-22-0001",
+            "val": 7_302,
         },
-        # Sign-flipped 1000x conflict (e.g. -196.445M -> +196.445B)
         {
             **base,
-            "symbol": "FLIP",
-            "filed": "2023-03-01",
+            "symbol": "TNLX",
+            "filed": "2023-08-15",
             "accn": "0002-23-0001",
-            "val": -196_445_000,
+            "val": 7_302_000,
         },
-        {
-            **base,
-            "symbol": "FLIP",
-            "filed": "2026-04-01",
-            "accn": "0002-26-0001",
-            "form": "10-K/A",
-            "val": 196_445_000_000,
-        },
-        # Legitimate non-1000x restatement must still win.
+        # Legitimate non-1000x restatement must not flag a conflict.
         {
             **base,
             "symbol": "OK",
@@ -1172,12 +1167,15 @@ def test_dedup_rejects_1000x_later_filing_and_flags_conflict():
         },
     ]
     by_sym = {r["symbol"]: r for r in fr._dedup_latest_filed(records)}
-    assert by_sym["TST"]["val"] == 249_624_000
-    assert by_sym["TST"]["scale_conflict"] is True
-    assert by_sym["FLIP"]["val"] == -196_445_000
-    assert by_sym["FLIP"]["scale_conflict"] is True
+    assert by_sym["TYGO"]["val"] == 9_802_000
+    assert by_sym["TYGO"]["scale_conflict"] is True
+    assert by_sym["TYGO"]["scale_conflict_accns"] == ["0001-24-0001", "0001-25-0001"]
+    assert by_sym["TNLX"]["val"] == 7_302_000
+    assert by_sym["TNLX"]["scale_conflict"] is True
+    assert by_sym["TNLX"]["scale_conflict_accns"] == ["0002-22-0001", "0002-23-0001"]
     assert by_sym["OK"]["val"] == 105_000
     assert "scale_conflict" not in by_sym["OK"]
+    assert "scale_conflict_accns" not in by_sym["OK"]
 
 
 def test_dedup_prefers_periodic_over_proxy_form():
@@ -1225,7 +1223,67 @@ def test_dedup_prefers_periodic_over_proxy_form():
     assert by_sym["PRX"]["val"] == 250_000_000
     assert by_sym["PRX"]["form"] == "10-K/A"
     assert by_sym["PRX"]["scale_conflict"] is True
+    assert by_sym["PRX"]["scale_conflict_accns"] == ["a2", "a3"]
     assert by_sym["PROXYONLY"]["val"] == 12_345
+
+
+def test_get_concept_preserves_unambiguous_calendar_frame_across_proxy_and_10k():
+    """Unambiguous SEC frame alignment on a deprioritized proxy carries calendar_year
+    and calendar_period to the chosen 10-K row without changing its accession or frame."""
+    air_resp = {
+        "cik": 1750,
+        "taxonomy": "us-gaap",
+        "tag": "NetIncomeLoss",
+        "label": "Net Income Loss",
+        "description": "d",
+        "entityName": "AAR CORP",
+        "units": {
+            "USD": [
+                {
+                    "fy": 2022,
+                    "fp": "FY",
+                    "form": "10-K",
+                    "filed": "2024-07-18",
+                    "start": "2021-06-01",
+                    "end": "2022-05-31",
+                    "val": 78_700_000,
+                    "accn": "0001104659-24-080890",
+                },
+                {
+                    "fy": 2022,
+                    "fp": "FY",
+                    "form": "DEF 14A",
+                    "filed": "2026-08-10",
+                    "start": "2021-06-01",
+                    "end": "2022-05-31",
+                    "val": 78_700_000,
+                    "accn": "0001140361-26-031078",
+                    "frame": "CY2021",
+                },
+            ]
+        },
+    }
+
+    async def _symbol_map(ticker, *a, **k):
+        return "0000001750"
+
+    async def _fetch(url, use_cache, persist):
+        return air_resp
+
+    with (
+        patch.object(fr, "symbol_map", _symbol_map),
+        patch.object(fr, "fetch_data", _fetch),
+    ):
+        res = asyncio.run(
+            fr.get_concept("AIR", fact="NetIncomeLoss", year=2021, calendar_period="fy")
+        )
+    assert len(res["data"]) == 1
+    row = res["data"][0]
+    assert row["accn"] == "0001104659-24-080890"
+    assert row["form"] == "10-K"
+    assert row.get("frame") is None
+    assert row["calendar_year"] == 2021
+    assert row["calendar_period"] == "FY"
 
 
 def test_get_concept_as_first_reported_mode():

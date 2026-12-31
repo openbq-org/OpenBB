@@ -156,6 +156,10 @@ class TestCompareCompanyFacts:
                     "entityName": "Chemed Corp",
                     "fact": "NetIncomeLoss",
                     "scale_conflict": True,
+                    "scale_conflict_accns": [
+                        "0001562762-23-000057",
+                        "0001562762-26-000052",
+                    ],
                 }
             ],
         }
@@ -164,3 +168,7 @@ class TestCompareCompanyFacts:
         )
         assert res.result[0].value == 249_624_000
         assert res.result[0].scale_conflict is True
+        assert res.result[0].scale_conflict_accns == [
+            "0001562762-23-000057",
+            "0001562762-26-000052",
+        ]

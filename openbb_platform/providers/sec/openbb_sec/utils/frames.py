@@ -168,10 +168,14 @@ def _dedup_latest_filed(
 
     A single concept is re-reported across successive filings (originals,
     restatements, prior-period comparatives). By default, the latest
-    non-proxy filing wins so reference restatements are used, while proxy
-    statements (e.g. DEF 14A) never overwrite periodic filings and later
-    reports differing by an exact 1000x scaling factor are rejected in favor
-    of the earlier figure with ``scale_conflict=True``. Passing
+    non-proxy filing wins so reference restatements and comparative unit
+    corrections are preserved, while proxy statements (e.g. DEF 14A) never
+    overwrite periodic filings. Whenever the chosen filing differs from any
+    other revision in the same exact period by an exact 1000x scaling factor,
+    ``scale_conflict=True`` and ``scale_conflict_accns`` (in chronological
+    filing order) are attached for review. If all explicitly framed filings in
+    the exact-period group agree on a single ``(calendar_year, calendar_period)``,
+    that calendar alignment is preserved on the chosen row. Passing
     ``as_first_reported=True`` returns the earliest filed value per period
     (callers running point-in-time backtests must still filter by ``filed``
     against their backtest date).
@@ -200,26 +204,55 @@ def _dedup_latest_filed(
         non_proxy = [r for r in ordered if not _is_proxy_form(r.get("form"))]
         candidates = non_proxy if non_proxy else ordered
 
+        framed_cals = {
+            _parse_frame(r["frame"])
+            for r in items
+            if isinstance(r.get("frame"), str) and r["frame"]
+        }
+        framed_cals = {
+            (y, p) for y, p in framed_cals if y is not None and p is not None
+        }
+
         if as_first_reported:
-            out.append(dict(candidates[0]))
-            continue
+            chosen_row = dict(candidates[0])
+        else:
+            chosen = candidates[-1]
+            conflicting = [
+                r
+                for r in ordered
+                if r is not chosen
+                and _is_scale_conflict(r.get("val"), chosen.get("val"))
+            ]
+            if conflicting:
+                conflict_set = {id(r) for r in conflicting} | {id(chosen)}
+                scale_conflict_accns = list(
+                    dict.fromkeys(
+                        r["accn"]
+                        for r in ordered
+                        if id(r) in conflict_set and r.get("accn")
+                    )
+                )
+                chosen_row = {
+                    **chosen,
+                    "scale_conflict": True,
+                    "scale_conflict_accns": scale_conflict_accns,
+                }
+            else:
+                chosen_row = chosen
 
-        chosen = candidates[0]
-        scale_conflict = False
-        for cand in candidates[1:]:
-            if _is_scale_conflict(chosen.get("val"), cand.get("val")):
-                scale_conflict = True
-                continue
-            chosen = cand
+        if len(framed_cals) == 1:
+            cal_year, cal_period = next(iter(framed_cals))
+            if (
+                chosen_row.get("calendar_year") != cal_year
+                or chosen_row.get("calendar_period") != cal_period
+            ):
+                chosen_row = {
+                    **chosen_row,
+                    "calendar_year": cal_year,
+                    "calendar_period": cal_period,
+                }
 
-        if not scale_conflict and non_proxy and len(ordered) > len(non_proxy):
-            scale_conflict = any(
-                _is_scale_conflict(chosen.get("val"), p.get("val"))
-                for p in ordered
-                if _is_proxy_form(p.get("form"))
-            )
-
-        out.append({**chosen, "scale_conflict": True} if scale_conflict else chosen)
+        out.append(chosen_row)
     return out
 
 
