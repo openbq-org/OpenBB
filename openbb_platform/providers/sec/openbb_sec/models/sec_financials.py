@@ -2540,6 +2540,22 @@ class FinancialStatements(Filing):
                 re.IGNORECASE,
             )
 
+            # A label like "Basic" does not say that the row is per share; the
+            # unit of the filed fact does. Collect these amounts by label.
+            per_share_amounts: dict[str, set[float]] = {}
+            for tag, data in self._instance.items():
+                amounts: set[float] = set()
+                for fact in data.get("context", []):
+                    if str(fact.get("unit")).endswith(" / shares"):
+                        with contextlib.suppress(TypeError, ValueError):
+                            amounts.add(abs(float(fact.get("value"))))
+                if amounts:
+                    for role, text in self._tags.get(tag, {}).items():
+                        if role.lower().endswith("label") and isinstance(text, str):
+                            per_share_amounts.setdefault(
+                                text.strip().lower(), set()
+                            ).update(amounts)
+
             def clean_col(x):
                 """Clean a column name."""
                 if str(x).startswith("["):
@@ -2595,8 +2611,10 @@ class FinancialStatements(Filing):
                         return "--"
 
                     label = str(row[statement.columns[0]]).lower()
-                    is_per_share = bool(pattern.search(label)) or (
-                        "(in dollars per share)" in label
+                    is_per_share = (
+                        bool(pattern.search(label))
+                        or "(in dollars per share)" in label
+                        or abs(row[col]) in per_share_amounts.get(label.strip(), ())
                     )
                     is_share_count = "(in shares)" in label or bool(
                         pattern_shares.search(label)
