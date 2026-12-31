@@ -2851,6 +2851,44 @@ def test_download_statement_from_url_shares_and_per_share_rows():
     assert "Net sales and revenues" in labels
 
 
+def test_download_statement_from_url_per_share_from_filed_unit():
+    """A per-share row labelled only "Basic" is recognized by its filed fact."""
+    from pandas import DataFrame
+
+    def eps(value):
+        return {"context": [{"unit": "iso4217:USD / shares", "value": value}]}
+
+    fs = make_fs(
+        _document_type="10-K",
+        _instance={
+            "us-gaap_EarningsPerShareBasic": eps("11.14"),
+            "us-gaap_EarningsPerShareDiluted": eps("-10.69"),
+        },
+        _tags={
+            "us-gaap_EarningsPerShareBasic": {"terseLabel": "Basic"},
+            "us-gaap_EarningsPerShareDiluted": {"terseLabel": "Diluted"},
+        },
+    )
+    table = DataFrame(
+        {
+            "Statements of Operations - USD ($) shares in Thousands, $ in Thousands": [
+                "Revenues",
+                "Basic",
+                "Diluted",
+                "Basic",
+            ],
+            "Feb. 01, 2025": ["$ 4,948,587", "$ 11.14", "$ (10.69)", "50,000"],
+        }
+    )
+    meta = DataFrame(
+        {0: ["Name", "Balance Type"], 1: ["us-gaap_EarningsPerShareBasic", "na"]}
+    )
+    with patch.object(fs, "_get_document", return_value=[table, meta]):
+        out_table, _ = fs._download_statement_from_url("https://sec.gov/R4.htm")
+    # The second "Basic" row is a share count, so it keeps its scale.
+    assert out_table.iloc[:, 1].tolist() == [4_948_587_000, 11.14, -10.69, 50_000_000]
+
+
 def test_download_statement_from_url_five_col_two_periods_merge():
     """A non-10-K 5-column multiindex splits into two periods that are merged."""
     from pandas import DataFrame, MultiIndex
