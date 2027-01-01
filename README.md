@@ -29,7 +29,7 @@ Get started with: `pip install openbb`
 
 ```python
 from openbb import obb
-output = obb.equity.price.historical("AAPL")
+output = obb.nasdaq.equity.historical('AAPL')
 df = output.to_dataframe()
 ```
 
