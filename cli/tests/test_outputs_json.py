@@ -44,6 +44,21 @@ def test_dataframe(json_output, capsys):
     assert _captured_json(capsys) == [{"col": 1}, {"col": 2}]
 
 
+def test_dataframe_missing_values_are_null(json_output, capsys):
+    df = pd.DataFrame({"value": [1.25, None], "label": ["NaN", "missing"]})
+    json_output.display(data=df)
+    assert _captured_json(capsys) == [
+        {"value": 1.25, "label": "NaN"},
+        {"value": None, "label": "missing"},
+    ]
+
+
+def test_series_non_finite_values_are_null(json_output, capsys):
+    series = pd.Series({"a": float("inf"), "b": -float("inf"), "c": 0.0})
+    json_output.display(data=series)
+    assert _captured_json(capsys) == {"a": None, "b": None, "c": 0.0}
+
+
 def test_series(json_output, capsys):
     s = pd.Series({"a": 1, "b": 2})
     json_output.display(data=s)
