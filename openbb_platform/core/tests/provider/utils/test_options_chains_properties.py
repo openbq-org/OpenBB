@@ -385,6 +385,32 @@ class TestTotalDexGex:
         result = chain.total_gex
         assert result is not None
 
+    @pytest.mark.parametrize(
+        ("stat", "call", "put"),
+        [
+            # Each contract: 200 open x 100 shares x 0.5 delta x 100.0 underlying
+            ("DEX", 1_000_000, -1_000_000),
+            # 200 open x 100 shares x 0.05 gamma x 100.0 squared x 1%
+            ("GEX", 100_000, -100_000),
+        ],
+    )
+    @pytest.mark.parametrize("read", ["property", "filter_data"])
+    def test_total_keeps_the_sign_in_dataframe(self, read, stat, call, put):
+        """The totals add up sizes, but the put exposure stays negative in the data."""
+        chains = _build_chain(expirations=1, strikes=(100.0,))
+        totals = []
+        for _ in range(2):
+            if read == "property":
+                totals.append(getattr(chains, f"total_{stat.lower()}")["total"])
+            else:
+                chains.filter_data(stat=stat.lower())
+            df = chains.dataframe.set_index("option_type")
+            assert df[stat].to_dict() == {"call": call, "put": put}
+        assert all(
+            (t["Calls"], t["Puts"], t["Total"]) == (call, -put, call - put)
+            for t in totals
+        )
+
     def test_total_dex_no_greeks_raises(self, chain_no_greeks):
         with pytest.raises(OpenBBError, match="Greeks are not available"):
             _ = chain_no_greeks.total_dex

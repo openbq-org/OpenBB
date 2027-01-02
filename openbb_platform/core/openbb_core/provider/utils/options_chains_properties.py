@@ -403,7 +403,8 @@ class OptionsChainsProperties(Data):
         if metric in ["DEX", "GEX"]:
             if not self.has_greeks:
                 raise OpenBBError("Greeks were not found within the data.")
-            df[metric] = abs(df[metric])
+            # A new frame: `dataframe` is cached and keeps the sign of the exposure
+            df = df.assign(**{metric: df[metric].abs()})
 
         total_calls = df[df.option_type == "call"][metric].sum()
         total_puts = df[df.option_type == "put"][metric].sum()
