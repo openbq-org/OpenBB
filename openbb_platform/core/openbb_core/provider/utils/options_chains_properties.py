@@ -1067,7 +1067,8 @@ class OptionsChainsProperties(Data):
                     lower + call_spread.loc["Max Profit"]
                 )
                 call_spread.loc["Breakeven Upper Percent"] = round(
-                    (breakeven_price / last_price * 100) - 100, ndigits=4
+                    (call_spread.loc["Breakeven Upper"] / last_price * 100) - 100,
+                    ndigits=4,
                 )
                 call_spread.loc["Breakeven Lower"] = nan
                 call_spread.loc["Breakeven Lower Percent"] = nan
@@ -1196,7 +1197,7 @@ class OptionsChainsProperties(Data):
                 put_spread.loc["Max Loss"] = spread_cost * (-1)
                 put_spread.loc["Breakeven Lower"] = bought - spread_cost
                 put_spread.loc["Breakeven Lower Percent"] = 100 - round(
-                    (breakeven_price / last_price) * 100, ndigits=4
+                    (put_spread.loc["Breakeven Lower"] / last_price) * 100, ndigits=4
                 )
                 put_spread.loc["Breakeven Upper"] = nan
                 put_spread.loc["Breakeven Upper Percent"] = nan

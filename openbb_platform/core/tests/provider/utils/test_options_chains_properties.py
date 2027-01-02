@@ -507,6 +507,42 @@ class TestStrategiesMethod:
         result = chain.strategies(vertical_puts=[(95.0, 105.0)])
         assert isinstance(result, DataFrame)
 
+    @pytest.mark.parametrize(
+        ("option_type", "sold", "bought", "name", "side", "price", "percent"),
+        [
+            # Strike paid for plus the cost: 105 + (2.1 - 0.7)
+            ("call", 110.0, 105.0, "Bull Call Spread", "Lower", 106.4, 6.4),
+            # Strike sold plus the credit: 105 + (2.0 - 0.8)
+            ("call", 105.0, 110.0, "Bear Call Spread", "Upper", 106.2, 6.2),
+            # Strike sold minus the credit: 97.5 - (2.9 - 1.1)
+            ("put", 97.5, 92.5, "Bull Put Spread", "Upper", 95.7, 4.3),
+            # Strike paid for minus the cost: 97.5 - (3.0 - 1.0)
+            ("put", 92.5, 97.5, "Bear Put Spread", "Lower", 95.5, 4.5),
+        ],
+    )
+    def test_vertical_spread_breakeven_percent(
+        self, option_type, sold, bought, name, side, price, percent
+    ):
+        """With the underlying at 100, the percent is the distance to the breakeven."""
+        chains = OptionsChainsData(
+            underlying_symbol=["FAKE"] * 4,
+            underlying_price=[100.0] * 4,
+            contract_symbol=["C105", "C110", "P97", "P92"],
+            eod_date=[date.today()] * 4,
+            expiration=[date.today() + timedelta(days=30)] * 4,
+            strike=[105.0, 110.0, 97.5, 92.5],
+            option_type=["call", "call", "put", "put"],
+            bid=[2.0, 0.7, 2.9, 1.0],
+            ask=[2.1, 0.8, 3.0, 1.1],
+        )
+        spread = getattr(chains, f"vertical_{option_type}_spread")(
+            days=30, sold=sold, bought=bought
+        )[name]
+        other = "Upper" if side == "Lower" else "Lower"
+        assert spread[f"Breakeven {side}"] == pytest.approx(price)
+        assert spread[f"Breakeven {side} Percent"] == pytest.approx(percent)
+        assert spread[[f"Breakeven {other}", f"Breakeven {other} Percent"]].isna().all()
+
     def test_strategies_multiple_vertical_puts(self, chain):
         result = chain.strategies(
             days=[14, 44], vertical_puts=[(95.0, 105.0), (90.0, 110.0)]
