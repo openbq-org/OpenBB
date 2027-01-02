@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 from typing import Any
 
@@ -12,10 +13,12 @@ import pandas as pd
 def _to_serializable(data: Any) -> Any:
     if hasattr(data, "model_dump"):
         return data.model_dump(exclude_unset=True, exclude_none=True).get("results")
-    if isinstance(data, pd.DataFrame):
-        return data.to_dict(orient="records")
-    if isinstance(data, pd.Series):
-        return data.to_dict()
+    if isinstance(data, (pd.DataFrame, pd.Series)):
+        # JSON has no NaN or Infinity literals. Emit null for these cells.
+        cleaned = data.replace([math.nan, math.inf, -math.inf], None)
+        if isinstance(cleaned, pd.DataFrame):
+            return cleaned.to_dict(orient="records")
+        return cleaned.to_dict()
     return data
 
 
